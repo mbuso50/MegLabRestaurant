@@ -1,6 +1,4 @@
-
 import { OrderStatus, OrderType } from './common';
-
 export interface ApiMenuItem {
     id: string;
     name: string;
@@ -15,7 +13,6 @@ export interface ApiMenuItem {
     createdAt: string;
     updatedAt: string;
 }
-
 export interface ApiOrderItem {
     id: string;
     menuItemId: string;
@@ -26,6 +23,7 @@ export interface ApiOrderItem {
     specialInstructions?: string;
 }
 
+// API Order
 export interface ApiOrder {
     id: string;
     orderNumber: string;
@@ -36,7 +34,6 @@ export interface ApiOrder {
     customerPhone?: string;
     customerEmail?: string;
     deliveryAddress?: string;
-    platform?: string;
     items: ApiOrderItem[];
     subtotal: number;
     tax: number;
@@ -46,3 +43,23 @@ export interface ApiOrder {
     updatedAt: string;
 }
 
+// API Request/Response Types
+export interface ApiRequest<T = any> {
+    data?: T;
+    params?: Record<string, any>;
+    headers?: Record<string, string>;
+}
+
+export interface ApiSuccess<T = any> {
+    success: true;
+    data: T;
+    message?: string;
+    timestamp: string;
+}
+
+export interface ApiFailure {
+    success: false;
+    error: string;
+    code: string;
+    timestamp: string;
+}

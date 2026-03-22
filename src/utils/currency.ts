@@ -1,104 +1,107 @@
+// src/utils/currency.ts
 
+// RSA Currency Configuration
 export const CURRENCY_CONFIG = {
     currency: 'ZAR',
     symbol: 'R',
     decimalPlaces: 2,
-    taxRate: 0.15,
-    deliveryFee: 50,
+    taxRate: 0.15, // 15% VAT for South Africa
+    deliveryFee: 50, // Default delivery fee in ZAR
+    serviceFee: 10, // Service fee percentage
 } as const;
 
-export const formatZAR = (amount: number): string => {
-    return `${CURRENCY_CONFIG.symbol} ${amount.toFixed(CURRENCY_CONFIG.decimalPlaces)}`;
-};
+// RSA provinces for address calculations (if needed)
+export const RSA_PROVINCES = [
+    'Gauteng',
+    'Western Cape',
+    'KwaZulu-Natal',
+    'Eastern Cape',
+    'Limpopo',
+    'Mpumalanga',
+    'North West',
+    'Free State',
+    'Northern Cape'
+] as const;
 
-export const formatZARWithCommas = (amount: number): string => {
-    return `${CURRENCY_CONFIG.symbol} ${amount
-        .toFixed(CURRENCY_CONFIG.decimalPlaces)
-        .replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
-};
-
+// Calculate tax (VAT) for RSA
 export const calculateTax = (subtotal: number): number => {
     return parseFloat((subtotal * CURRENCY_CONFIG.taxRate).toFixed(CURRENCY_CONFIG.decimalPlaces));
 };
 
-export const calculateOrderTotal = (
-    subtotal: number,
-    deliveryFee: number = CURRENCY_CONFIG.deliveryFee
-): {
-    subtotal: number;
-    tax: number;
-    deliveryFee: number;
-    total: number;
-    formatted: {
-        subtotal: string;
-        tax: string;
-        deliveryFee: string;
-        total: string;
-    };
-} => {
-    const tax = calculateTax(subtotal);
-    const total = subtotal + tax + deliveryFee;
-
-    return {
-        subtotal,
-        tax,
-        deliveryFee,
-        total,
-        formatted: {
-            subtotal: formatZARWithCommas(subtotal),
-            tax: formatZARWithCommas(tax),
-            deliveryFee: formatZARWithCommas(deliveryFee),
-            total: formatZARWithCommas(total),
-        }
-    };
+// Calculate service fee
+export const calculateServiceFee = (subtotal: number): number => {
+    return parseFloat((subtotal * (CURRENCY_CONFIG.serviceFee / 100)).toFixed(CURRENCY_CONFIG.decimalPlaces));
 };
 
-export const calculateCartTotal = (
-    items: Array<{ price: number; quantity: number }>,
-    couponDiscount: number = 0
-): {
-    subtotal: number;
-    tax: number;
-    deliveryFee: number;
-    discount: number;
-    total: number;
-    formatted: {
-        subtotal: string;
-        tax: string;
-        deliveryFee: string;
-        discount: string;
-        total: string;
-    };
-} => {
-    const subtotal = items.reduce((sum, item) =>
-        sum + (item.price * item.quantity), 0);
+// Calculate total for an order (RSA specific)
+export const calculateOrderTotal = (
+    subtotal: number,
+    options: {
+        deliveryFee?: number;
+        includeServiceFee?: boolean;
+        discount?: number;
+    } = {}
+) => {
+    const deliveryFee = options.deliveryFee ?? CURRENCY_CONFIG.deliveryFee;
+    const discount = options.discount ?? 0;
+    const includeServiceFee = options.includeServiceFee ?? false;
 
-    const tax = calculateTax(subtotal);
-    const deliveryFee = CURRENCY_CONFIG.deliveryFee;
-    const discount = Math.min(couponDiscount, subtotal);
-    const total = subtotal + tax + deliveryFee - discount;
+    const serviceFee = includeServiceFee ? calculateServiceFee(subtotal) : 0;
+    const tax = calculateTax(subtotal - discount + serviceFee);
+    const total = subtotal - discount + serviceFee + tax + deliveryFee;
 
     return {
         subtotal,
+        serviceFee,
         tax,
         deliveryFee,
         discount,
         total,
         formatted: {
-            subtotal: formatZARWithCommas(subtotal),
-            tax: formatZARWithCommas(tax),
-            deliveryFee: formatZARWithCommas(deliveryFee),
-            discount: formatZARWithCommas(discount),
-            total: formatZARWithCommas(total),
+            subtotal: formatCurrency(subtotal),
+            serviceFee: formatCurrency(serviceFee),
+            tax: formatCurrency(tax),
+            deliveryFee: formatCurrency(deliveryFee),
+            discount: formatCurrency(discount),
+            total: formatCurrency(total),
         }
     };
 };
 
-export default {
-    CURRENCY_CONFIG,
-    formatZAR,
-    formatZARWithCommas,
-    calculateTax,
-    calculateOrderTotal,
-    calculateCartTotal,
+// Calculate cart total (RSA specific)
+export const calculateCartTotal = (
+    items: Array<{ price: number; quantity: number }>,
+    options: {
+        couponDiscount?: number;
+        deliveryFee?: number;
+        includeServiceFee?: boolean;
+    } = {}
+) => {
+    const subtotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const couponDiscount = options.couponDiscount ?? 0;
+    const deliveryFee = options.deliveryFee ?? CURRENCY_CONFIG.deliveryFee;
+    const includeServiceFee = options.includeServiceFee ?? false;
+
+    return calculateOrderTotal(subtotal, {
+        deliveryFee,
+        includeServiceFee,
+        discount: couponDiscount
+    });
+};
+
+// Format currency for display (RSA specific)
+export const formatCurrency = (amount: number): string => {
+    return new Intl.NumberFormat('en-ZA', {
+        style: 'currency',
+        currency: 'ZAR',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(amount);
+};
+
+// Parse currency string to number
+export const parseCurrency = (currencyString: string): number => {
+    // Remove all non-numeric characters except decimal point
+    const numericString = currencyString.replace(/[^\d.-]/g, '');
+    return parseFloat(numericString) || 0;
 };

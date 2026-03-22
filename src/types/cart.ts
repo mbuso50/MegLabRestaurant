@@ -1,51 +1,27 @@
-import { MenuItem } from './menu';
-
-export interface CartItemMetadata {
-    addedAt: string;
-    province?: string;
-    preparationTime?: number;
-}
 
 export interface CartItem {
     id: string;
-    itemId: string;
+    menuItemId: string;
     name: string;
     price: number;
     quantity: number;
     image?: string;
     description?: string;
     category?: string;
-
-    size?: string;
-    toppings?: string[];
-    toppingObjects?: {
-        id: string;
-        name: string;
-        price: number;
-        selected: boolean;
-    }[];
+    selectedSize?: string;
+    selectedToppings?: string[];
+    selectedAddons?: string[];
     specialInstructions?: string;
-    customization?: {
-        size?: string;
-        toppings?: string[];
-        instructions?: string;
-    };
 
-    spiceLevel?: string;
-    notes?: string;
-    originalPrice?: number;
-
-    metadata?: CartItemMetadata;
-
-    addedAt?: Date;
-    updatedAt?: Date;
+    // Metadata
+    addedAt: Date;
+    updatedAt: Date;
 }
 
 export interface CartSummary {
     subtotal: number;
     tax: number;
     deliveryFee: number;
-    serviceFee: number;
     total: number;
     itemCount: number;
     totalItems: number;
@@ -55,6 +31,7 @@ export interface CartState {
     items: CartItem[];
     total: number;
     itemCount: number;
+    lastUpdated: Date;
 }
 
 export interface CartContextType {
@@ -66,4 +43,5 @@ export interface CartContextType {
     updateItem: (item: CartItem) => Promise<void>;
     clearCart: () => Promise<void>;
     getItemTotal: (item: CartItem) => number;
+    getCartSummary: () => CartSummary;
 }

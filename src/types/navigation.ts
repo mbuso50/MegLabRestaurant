@@ -1,6 +1,6 @@
+// src/types/navigation.ts
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MenuItem } from './menu';
-import { Order } from './order';
 import { Address } from './common';
 
 export type RootStackParamList = {
@@ -13,7 +13,6 @@ export type RootStackParamList = {
 
     // User Screens
     Home: undefined;
-    Menu: undefined;
     FoodDetail: { itemId: string; item?: MenuItem };
     Category: { categoryId: string; categoryName: string };
     Search: { query?: string };

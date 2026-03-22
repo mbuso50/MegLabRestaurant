@@ -1,57 +1,36 @@
-// src/services/CartService.ts
-import { CartItem, CartSummary } from '../types';
+import { CartItem, CartSummary } from '../types/cart';
+import { BaseService } from './BaseService';
 
-export class CartService {
+export class CartService extends BaseService<CartItem[]> {
+    protected storageKey = 'cart';
+
     calculateSummary(items: CartItem[]): CartSummary {
         const subtotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-        const tax = subtotal * 0.15; // 15% VAT for South Africa
-        const deliveryFee = items.length > 0 ? 49.99 : 0; // R49.99 delivery fee
-        const serviceFee = subtotal * 0.02; // 2% service fee
-        const total = subtotal + tax + deliveryFee + serviceFee;
+        const tax = subtotal * 0.15;
+        const deliveryFee = items.length > 0 ? 50 : 0;
+        const total = subtotal + tax + deliveryFee;
         const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
 
         return {
             subtotal,
             tax,
             deliveryFee,
-            serviceFee,
             total,
             itemCount,
             totalItems: items.length,
         };
     }
 
-    getItemQuantity(items: CartItem[], itemId: string): number {
-        const item = items.find(item => item.id === itemId);
-        return item ? item.quantity : 0;
-    }
+    addItem(items: CartItem[], newItem: CartItem): CartItem[] {
+        const existingIndex = items.findIndex(item => item.id === newItem.id);
 
-    addItem(items: CartItem[], newItem: Omit<CartItem, 'quantity'>): CartItem[] {
-        const cartItem: CartItem = {
-            ...newItem,
-            quantity: 1,
-        };
-
-        // Check if similar item already exists
-        const existingItemIndex = items.findIndex(i =>
-            i.itemId === newItem.itemId &&
-            i.size === newItem.size &&
-            JSON.stringify(i.toppings) === JSON.stringify(newItem.toppings) &&
-            i.specialInstructions === newItem.specialInstructions
-        );
-
-        if (existingItemIndex !== -1) {
-            // Update quantity of existing item
+        if (existingIndex !== -1) {
             const updatedItems = [...items];
-            updatedItems[existingItemIndex] = {
-                ...updatedItems[existingItemIndex],
-                quantity: updatedItems[existingItemIndex].quantity + 1
-            };
+            updatedItems[existingIndex].quantity += newItem.quantity;
             return updatedItems;
-        } else {
-            // Add new item
-            return [...items, cartItem];
         }
+
+        return [...items, newItem];
     }
 
     removeItem(items: CartItem[], itemId: string): CartItem[] {
@@ -64,17 +43,10 @@ export class CartService {
         );
     }
 
-    updateItem(items: CartItem[], itemId: string, updatedItem: CartItem): CartItem[] {
-        return items.map(item =>
-            item.id === itemId ? updatedItem : item
-        );
-    }
-
     clearCart(): CartItem[] {
         return [];
     }
 
-    // Utility methods
     getTotalPrice(items: CartItem[]): number {
         return items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
     }
@@ -85,14 +57,5 @@ export class CartService {
 
     getTotalItems(items: CartItem[]): number {
         return items.reduce((sum, item) => sum + item.quantity, 0);
-    }
-
-    formatZAR(amount: number): string {
-        return new Intl.NumberFormat('en-ZA', {
-            style: 'currency',
-            currency: 'ZAR',
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-        }).format(amount);
     }
 }

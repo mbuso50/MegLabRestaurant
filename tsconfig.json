@@ -15,7 +15,7 @@
         "./src/components/*"
       ],
       "@screens/*": [
-        "./app/screens/*"
+        "./app/*"
       ],
       "@types/*": [
         "./src/types/*"
@@ -38,19 +38,43 @@
     },
     "types": [
       "node"
-    ]
+    ],
+    "skipLibCheck": true,
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "target": "es2020",
+    "lib": [
+      "es2020"
+    ],
+    "module": "esnext",
+    "forceConsistentCasingInFileNames": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true
   },
   "include": [
     "**/*.ts",
     "**/*.tsx",
     ".expo/types/**/*.ts",
     "expo-env.d.ts",
-    "src/**/*",
-    "app/**/*",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "app/**/*.ts",
+    "app/**/*.tsx",
     "*.ts",
     "*.tsx"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "expo/AppEntry.js",
+    "expo/AppEntry.ts",
+    "**/__tests__/*",
+    "**/*.test.*",
+    "**/*.spec.*"
   ]
 }

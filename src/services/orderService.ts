@@ -1,16 +1,10 @@
 import { BaseFirestoreService } from './BaseFirestoreService';
-import { FirestoreOrder } from '../types/firestore';
+import { Order, CreateOrderData, OrderItem } from '../types/order';
 import { COLLECTIONS } from '../types/firestore';
-import { OrderType } from '../types/common';
-import {
-    query as firestoreQuery,
-    where,
-    orderBy,
-    QueryConstraint
-} from 'firebase/firestore';
-import { CreateOrderData, OrderItem } from './validatedFirestore.types';
+import { where, orderBy } from 'firebase/firestore';
+import { validateOrder } from '../validation/order';
 
-export class OrderService extends BaseFirestoreService<FirestoreOrder> {
+export class OrderService extends BaseFirestoreService<Order> {
     protected collectionName = COLLECTIONS.ORDERS;
 
     private generateOrderNumber(): string {
@@ -19,27 +13,28 @@ export class OrderService extends BaseFirestoreService<FirestoreOrder> {
         return `ORD${timestamp}${random}`;
     }
 
-    private calculateOrderAmounts(items: OrderItem[], deliveryFee: number = 50) {
+    private calculateOrderAmounts(items: OrderItem[]) {
         const subtotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-        const tax = parseFloat((subtotal * 0.15).toFixed(2));
+        const tax = subtotal * 0.15; // 15% VAT
+        const deliveryFee = 50; // R50 delivery fee
         const total = subtotal + tax + deliveryFee;
 
         return {
             subtotal: parseFloat(subtotal.toFixed(2)),
-            tax,
+            tax: parseFloat(tax.toFixed(2)),
             deliveryFee,
             total: parseFloat(total.toFixed(2)),
         };
     }
 
-    protected toFirestore(data: Omit<FirestoreOrder, 'id'>): any {
+    protected toFirestore(data: Omit<Order, 'id'>): any {
         return {
             ...data,
             currency: 'ZAR',
         };
     }
 
-    protected fromFirestore(docData: any, id: string): FirestoreOrder {
+    protected fromFirestore(docData: any, id: string): Order {
         return {
             id,
             type: docData.type || 'delivery',
@@ -53,42 +48,47 @@ export class OrderService extends BaseFirestoreService<FirestoreOrder> {
             tax: docData.tax || 0,
             deliveryFee: docData.deliveryFee || 0,
             discount: docData.discount || 0,
-            total: docData.finalAmount || docData.total || 0,
+            total: docData.total || 0,
             currency: 'ZAR',
             status: docData.status || 'pending',
             statusHistory: docData.statusHistory || [],
             address: docData.address,
-            deliveryInstructions: docData.deliveryInstructions || docData.specialInstructions,
-            paymentMethod: docData.paymentMethod,
+            deliveryInstructions: docData.deliveryInstructions,
+            paymentMethod: docData.paymentMethod || 'cash',
             paymentStatus: docData.paymentStatus || 'pending',
             paymentId: docData.paymentId,
             specialInstructions: docData.specialInstructions,
-            estimatedDelivery: docData.estimatedDelivery?.toDate?.() || docData.estimatedDelivery || new Date(),
-            actualDelivery: docData.actualDelivery?.toDate?.() || docData.actualDelivery,
+            estimatedDelivery: docData.estimatedDelivery?.toDate?.() || new Date(),
+            actualDelivery: docData.actualDelivery?.toDate?.(),
             preparationTime: docData.preparationTime,
-            createdAt: docData.createdAt?.toDate?.() || docData.createdAt || new Date(),
-            updatedAt: docData.updatedAt?.toDate?.() || docData.updatedAt || new Date(),
-        } as FirestoreOrder;
+            createdAt: docData.createdAt?.toDate?.() || new Date(),
+            updatedAt: docData.updatedAt?.toDate?.() || new Date(),
+        };
     }
 
-    async createOrder(orderData: CreateOrderData): Promise<FirestoreOrder & { formattedTotal: string }> {
+    async createOrder(orderData: CreateOrderData): Promise<Order> {
+        // Convert tableNumber to number if it exists
+        const validationData = {
+            ...orderData,
+            tableNumber: orderData.tableNumber ? parseInt(orderData.tableNumber, 10) : undefined,
+        };
+
+        const validation = validateOrder(validationData);
+        if (!validation.isValid) {
+            throw new Error(JSON.stringify(validation.errors));
+        }
+
         const orderNumber = this.generateOrderNumber();
-        const amounts = this.calculateOrderAmounts(orderData.items, 50);
+        const amounts = this.calculateOrderAmounts(orderData.items);
 
-        // Calculate total for each item
-        const itemsWithTotals = orderData.items.map(item => ({
-            ...item,
-            total: item.price * item.quantity
-        }));
-
-        const firestoreData: Omit<FirestoreOrder, 'id'> = {
+        const firestoreData: Omit<Order, 'id'> = {
             orderNumber,
-            type: orderData.type || 'delivery', // Only use type property
+            type: orderData.type,
             userId: orderData.userId,
             userName: orderData.userName,
             userEmail: orderData.userEmail,
-            userPhone: orderData.userPhone || '',
-            items: itemsWithTotals,
+            userPhone: orderData.userPhone,
+            items: orderData.items,
             subtotal: amounts.subtotal,
             tax: amounts.tax,
             deliveryFee: amounts.deliveryFee,
@@ -98,7 +98,7 @@ export class OrderService extends BaseFirestoreService<FirestoreOrder> {
             status: 'pending',
             statusHistory: [{ status: 'pending', timestamp: new Date() }],
             address: orderData.address,
-            deliveryInstructions: orderData.specialInstructions,
+            deliveryInstructions: orderData.deliveryInstructions,
             paymentMethod: orderData.paymentMethod,
             paymentStatus: 'pending',
             specialInstructions: orderData.specialInstructions,
@@ -107,30 +107,20 @@ export class OrderService extends BaseFirestoreService<FirestoreOrder> {
             updatedAt: new Date(),
         };
 
-        const result = await this.create(firestoreData);
-
-        return {
-            ...result,
-            formattedTotal: `R${amounts.total.toFixed(2)}`
-        };
+        return await this.create(firestoreData);
     }
 
-    async getByUserId(userId: string): Promise<(FirestoreOrder & { formattedTotal: string })[]> {
-        const constraints: QueryConstraint[] = [
+    async getByUserId(userId: string): Promise<Order[]> {
+        return this.getAll([
             where('userId', '==', userId),
-            orderBy('createdAt', 'desc')
-        ];
-
-        const orders = await this.getAll(constraints);
-
-        return orders.map(order => ({
-            ...order,
-            formattedTotal: `R${order.total.toFixed(2)}`
-        }));
+            orderBy('createdAt', 'desc'),
+        ]);
     }
 
-    async updateStatus(id: string, status: string): Promise<boolean> {
-        await this.update(id, { status } as any);
-        return true;
+    async updateStatus(orderId: string, status: string): Promise<Order> {
+        return this.update(orderId, {
+            status,
+            updatedAt: new Date(),
+        } as Partial<Order>);
     }
 }

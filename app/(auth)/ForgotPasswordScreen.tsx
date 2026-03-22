@@ -12,28 +12,31 @@ import {
     Alert,
     Animated,
     Easing,
-    ActivityIndicator,
 } from 'react-native';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useAuth } from '../../src/context/AuthContext';
+
+import { useAuthContext } from '../../src/context/AuthContext';
 import { validateForgotPassword } from '../../src/validation/auth';
+import { COLORS as colors } from '../../src/validation/color';
+import { useSafeFetch } from '../../src/hooks/useSafeFetch';
 
 export default function ForgotPasswordScreen() {
     const router = useRouter();
-    const { resetPassword, isLoading } = useAuth();
+    const { resetPassword, isLoading: authLoading } = useAuthContext();
+    const { loading: fetchLoading } = useSafeFetch();
 
     const [formData, setFormData] = useState({
         email: '',
     });
 
     const [errors, setErrors] = useState<Record<string, string>>({});
-    const [localLoading, setLocalLoading] = useState(false);
+    const [successMessage, setSuccessMessage] = useState<string>('');
     const spinAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
-        if (localLoading) {
+        if (fetchLoading) {
             Animated.loop(
                 Animated.timing(spinAnim, {
                     toValue: 1,
@@ -46,7 +49,7 @@ export default function ForgotPasswordScreen() {
             spinAnim.setValue(0);
             spinAnim.stopAnimation();
         }
-    }, [localLoading, spinAnim]);
+    }, [fetchLoading, spinAnim]);
 
     const spin = spinAnim.interpolate({
         inputRange: [0, 1],
@@ -58,7 +61,11 @@ export default function ForgotPasswordScreen() {
     };
 
     const handleHelp = () => {
-        Alert.alert('Help', 'Need assistance? Contact support@meglab.com');
+        Alert.alert(
+            'Help',
+            'Need assistance? Contact support@meglab.co.za\n\nPhone: 0800 123 456',
+            [{ text: 'OK' }]
+        );
     };
 
     const handleInputChange = (field: string, value: string) => {
@@ -66,21 +73,25 @@ export default function ForgotPasswordScreen() {
         if (errors[field]) {
             setErrors(prev => ({ ...prev, [field]: '' }));
         }
+        if (successMessage) {
+            setSuccessMessage('');
+        }
     };
 
     const handleSendInstructions = async () => {
-        // Validate form
+        setSuccessMessage('');
         const validation = validateForgotPassword(formData);
 
         if (!validation.isValid) {
             setErrors(validation.errors || {});
             return;
         }
-
-        setLocalLoading(true);
+        setErrors({});
 
         try {
             await resetPassword(formData.email);
+
+            setSuccessMessage('Password reset instructions have been sent to your email. Please check your inbox and spam folder.');
 
             Alert.alert(
                 'Instructions Sent',
@@ -88,14 +99,15 @@ export default function ForgotPasswordScreen() {
                 [
                     {
                         text: 'OK',
-                        onPress: () => router.back(),
+                        onPress: () => {
+                            router.push('/(auth)/LoginScreen');
+                        },
                     },
                 ]
             );
         } catch (error: any) {
             let errorMessage = 'Failed to send reset instructions. Please try again.';
 
-            // Handle specific Firebase auth errors
             switch (error.code) {
                 case 'auth/invalid-email':
                     errorMessage = 'Invalid email address format';
@@ -114,14 +126,14 @@ export default function ForgotPasswordScreen() {
             }
 
             Alert.alert('Error', errorMessage);
-        } finally {
-            setLocalLoading(false);
         }
     };
 
     const handleLogin = () => {
         router.push('/(auth)/LoginScreen');
     };
+
+    const isLoading = authLoading || fetchLoading;
 
     return (
         <SafeAreaView style={styles.container}>
@@ -130,7 +142,7 @@ export default function ForgotPasswordScreen() {
                 style={styles.keyboardView}
             >
                 <LinearGradient
-                    colors={['#221910', '#2a1f14', '#221910']}
+                    colors={[colors.neutral.background, colors.neutral.surface, colors.neutral.background]}
                     style={styles.background}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
@@ -145,27 +157,29 @@ export default function ForgotPasswordScreen() {
                                 <TouchableOpacity
                                     style={styles.navButton}
                                     onPress={handleBack}
-                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                    disabled={localLoading || isLoading}
+                                    disabled={isLoading}
                                 >
                                     <MaterialIcons
                                         name="arrow-back-ios"
                                         size={24}
-                                        color="white"
+                                        color={colors.text.primary}
                                     />
                                 </TouchableOpacity>
 
-                                <View style={styles.hiddenTitle}>
-                                    <Text style={styles.navTitle}>Hidden</Text>
+                                <View style={styles.navTitleContainer}>
+                                    <Text style={styles.navTitle}>Reset Password</Text>
                                 </View>
 
                                 <TouchableOpacity
                                     style={styles.navButton}
                                     onPress={handleHelp}
-                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                    disabled={localLoading || isLoading}
+                                    disabled={isLoading}
                                 >
-                                    <MaterialIcons name="help-outline" size={24} color="#b9ab9d" />
+                                    <MaterialIcons
+                                        name="help-outline"
+                                        size={24}
+                                        color={colors.text.secondary}
+                                    />
                                 </TouchableOpacity>
                             </View>
 
@@ -174,7 +188,11 @@ export default function ForgotPasswordScreen() {
                             {/* Hero Illustration */}
                             <View style={styles.heroContainer}>
                                 <View style={styles.heroCircle}>
-                                    <MaterialIcons name="lock-reset" size={48} color="#ec7f13" />
+                                    <MaterialIcons
+                                        name="lock-reset"
+                                        size={48}
+                                        color={colors.primary.orange}
+                                    />
                                     <View style={styles.decorativeDot} />
                                 </View>
                             </View>
@@ -194,29 +212,47 @@ export default function ForgotPasswordScreen() {
                                     <Text style={styles.inputLabel}>Email Address</Text>
                                     <View style={[
                                         styles.inputWrapper,
-                                        errors.email ? styles.inputError : null
+                                        errors.email ? styles.inputError : null,
+                                        successMessage ? styles.inputSuccess : null,
                                     ]}>
                                         <MaterialIcons
                                             name="mail"
                                             size={24}
-                                            color={formData.email ? '#ec7f13' : '#b9ab9d'}
+                                            color={
+                                                errors.email ? colors.state.error :
+                                                    successMessage ? colors.state.success :
+                                                        formData.email ? colors.primary.orange : colors.text.secondary
+                                            }
                                             style={styles.inputIcon}
                                         />
                                         <TextInput
                                             style={styles.textInput}
-                                            placeholder="example@meglab.com"
-                                            placeholderTextColor="#b9ab9d"
+                                            placeholder="example@meglab.co.za"
+                                            placeholderTextColor={colors.text.secondary}
                                             value={formData.email}
                                             onChangeText={(text) => handleInputChange('email', text)}
                                             autoCapitalize="none"
                                             keyboardType="email-address"
                                             autoComplete="email"
                                             textContentType="emailAddress"
-                                            editable={!localLoading && !isLoading}
+                                            editable={!isLoading}
+                                            autoFocus={true}
                                         />
+                                        {isLoading && (
+                                            <Animated.View style={{ transform: [{ rotate: spin }], marginRight: 16 }}>
+                                                <MaterialIcons
+                                                    name="refresh"
+                                                    size={20}
+                                                    color={colors.text.secondary}
+                                                />
+                                            </Animated.View>
+                                        )}
                                     </View>
                                     {errors.email && (
                                         <Text style={styles.errorText}>{errors.email}</Text>
+                                    )}
+                                    {successMessage && (
+                                        <Text style={styles.successText}>{successMessage}</Text>
                                     )}
                                 </View>
 
@@ -224,13 +260,13 @@ export default function ForgotPasswordScreen() {
                                 <TouchableOpacity
                                     style={[
                                         styles.sendButton,
-                                        (localLoading || isLoading) && styles.sendButtonDisabled,
+                                        isLoading && styles.sendButtonDisabled,
                                     ]}
                                     onPress={handleSendInstructions}
-                                    disabled={localLoading || isLoading}
-                                    activeOpacity={0.9}
+                                    disabled={isLoading}
+                                    activeOpacity={0.8}
                                 >
-                                    {localLoading || isLoading ? (
+                                    {isLoading ? (
                                         <View style={styles.loadingContainer}>
                                             <Animated.View style={{ transform: [{ rotate: spin }] }}>
                                                 <MaterialIcons name="refresh" size={20} color="white" />
@@ -252,11 +288,28 @@ export default function ForgotPasswordScreen() {
 
                             <View style={styles.flexSpacer} />
 
+                            {/* Success Message Section */}
+                            {successMessage && !errors.email && (
+                                <View style={styles.successContainer}>
+                                    <MaterialIcons
+                                        name="check-circle"
+                                        size={24}
+                                        color={colors.state.success}
+                                    />
+                                    <Text style={styles.successMessageText}>
+                                        Check your email for reset instructions
+                                    </Text>
+                                </View>
+                            )}
+
                             {/* Footer */}
                             <View style={styles.footer}>
                                 <Text style={styles.footerText}>
                                     Remember your password?{' '}
-                                    <Text style={styles.loginLink} onPress={handleLogin}>
+                                    <Text
+                                        style={styles.loginLink}
+                                        onPress={isLoading ? undefined : handleLogin}
+                                    >
                                         Log in
                                     </Text>
                                 </Text>
@@ -272,7 +325,7 @@ export default function ForgotPasswordScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#221910',
+        backgroundColor: colors.neutral.background,
     },
     keyboardView: {
         flex: 1,
@@ -304,12 +357,14 @@ const styles = StyleSheet.create({
         borderRadius: 20,
         justifyContent: 'center',
         alignItems: 'center',
+        backgroundColor: colors.neutral.surface,
     },
-    hiddenTitle: {
-        opacity: 0,
+    navTitleContainer: {
+        flex: 1,
+        alignItems: 'center',
     },
     navTitle: {
-        color: 'white',
+        color: colors.text.primary,
         fontSize: 16,
         fontWeight: '600',
     },
@@ -331,7 +386,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         borderWidth: 1,
         borderColor: 'rgba(236, 127, 19, 0.2)',
-        shadowColor: '#ec7f13',
+        shadowColor: colors.primary.orange,
         shadowOffset: { width: 0, height: 0 },
         shadowOpacity: 0.3,
         shadowRadius: 40,
@@ -344,7 +399,7 @@ const styles = StyleSheet.create({
         right: 16,
         width: 12,
         height: 12,
-        backgroundColor: '#ec7f13',
+        backgroundColor: colors.primary.orange,
         borderRadius: 6,
     },
     textContainer: {
@@ -354,14 +409,14 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     headline: {
-        color: 'white',
+        color: colors.text.primary,
         fontSize: 32,
         fontWeight: '700',
         textAlign: 'center',
         letterSpacing: -0.5,
     },
     subtitle: {
-        color: '#b9ab9d',
+        color: colors.text.secondary,
         fontSize: 16,
         fontWeight: '400',
         textAlign: 'center',
@@ -375,7 +430,7 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     inputLabel: {
-        color: 'white',
+        color: colors.text.primary,
         fontSize: 14,
         fontWeight: '600',
         marginLeft: 4,
@@ -383,14 +438,19 @@ const styles = StyleSheet.create({
     inputWrapper: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#27211c',
+        backgroundColor: colors.neutral.surface,
         borderWidth: 1,
-        borderColor: '#54473b',
+        borderColor: colors.neutral.border,
         borderRadius: 12,
         height: 56,
+        paddingRight: 16,
     },
     inputError: {
-        borderColor: '#EF4444',
+        borderColor: colors.state.error,
+        borderWidth: 1,
+    },
+    inputSuccess: {
+        borderColor: colors.state.success,
         borderWidth: 1,
     },
     inputIcon: {
@@ -399,14 +459,19 @@ const styles = StyleSheet.create({
     },
     textInput: {
         flex: 1,
-        color: 'white',
+        color: colors.text.primary,
         fontSize: 16,
         fontWeight: '500',
-        paddingRight: 16,
         height: '100%',
     },
     errorText: {
-        color: '#EF4444',
+        color: colors.state.error,
+        fontSize: 12,
+        marginTop: 4,
+        marginLeft: 4,
+    },
+    successText: {
+        color: colors.state.success,
         fontSize: 12,
         marginTop: 4,
         marginLeft: 4,
@@ -414,13 +479,13 @@ const styles = StyleSheet.create({
     sendButton: {
         width: '100%',
         height: 56,
-        backgroundColor: '#ec7f13',
+        backgroundColor: colors.primary.orange,
         borderRadius: 12,
         flexDirection: 'row',
         justifyContent: 'center',
         alignItems: 'center',
         gap: 8,
-        shadowColor: '#ec7f13',
+        shadowColor: colors.primary.orange,
         shadowOffset: { width: 0, height: 8 },
         shadowOpacity: 0.2,
         shadowRadius: 16,
@@ -436,12 +501,28 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     sendButtonText: {
-        color: 'white',
+        color: colors.text.primary,
         fontSize: 16,
         fontWeight: '700',
     },
     flexSpacer: {
         flex: 1,
+    },
+    successContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        backgroundColor: 'rgba(34, 197, 94, 0.1)',
+        borderRadius: 8,
+        marginBottom: 16,
+    },
+    successMessageText: {
+        color: colors.state.success,
+        fontSize: 14,
+        fontWeight: '500',
     },
     footer: {
         paddingTop: 32,
@@ -449,13 +530,13 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     footerText: {
-        color: '#b9ab9d',
+        color: colors.text.secondary,
         fontSize: 14,
         fontWeight: '500',
         textAlign: 'center',
     },
     loginLink: {
-        color: '#ec7f13',
+        color: colors.primary.orange,
         fontWeight: '700',
         textDecorationLine: 'underline',
     },

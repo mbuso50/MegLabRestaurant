@@ -1,18 +1,19 @@
 import { Timestamps } from './common';
 
+export interface OperatingHours {
+    day: string;
+    openTime: string;
+    closeTime: string;
+    isOpen: boolean;
+}
+
 export interface RestaurantSettings extends Timestamps {
     id: string;
     name: string;
     address: string;
     phone: string;
     email: string;
-    operatingHours: {
-        [key: string]: {
-            open: string;
-            close: string;
-            isOpen: boolean;
-        };
-    };
+    operatingHours: OperatingHours[];
     taxRate: number;
     deliveryFee: number;
     deliveryRadius: number;
@@ -20,9 +21,8 @@ export interface RestaurantSettings extends Timestamps {
     preparationTime: number;
     features: {
         onlineOrders: boolean;
-        reservations: boolean;
         delivery: boolean;
-        takeaway: boolean;
+        pickup: boolean;
         dineIn: boolean;
     };
     paymentMethods: string[];
@@ -35,14 +35,6 @@ export interface RestaurantSettings extends Timestamps {
     theme: {
         primaryColor: string;
         secondaryColor: string;
-        accentColor: string;
+        backgroundColor: string;
     };
 }
-
-export interface OperatingHours {
-    day: string;
-    openTime: string;
-    closeTime: string;
-    isOpen: boolean;
-}
-

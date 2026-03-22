@@ -11,7 +11,7 @@ import {
     serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { BaseDocument } from '../types/BaseRepository';
+import { BaseDocument } from '../types';
 
 export abstract class BaseFirestoreService<T extends BaseDocument> {
     protected abstract collectionName: string;

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { Dimensions, ScaledSize, Platform } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
 
 // Device size categories
 export type DeviceSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';

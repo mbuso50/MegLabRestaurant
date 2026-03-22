@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import {
     View,
     Text,
@@ -8,11 +8,11 @@ import {
     ScrollView,
     SafeAreaView,
     Linking,
-    Platform,
 } from 'react-native';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
+
 export default function WelcomeScreen() {
     const router = useRouter();
 
@@ -92,8 +92,6 @@ export default function WelcomeScreen() {
                                 <Text style={styles.secondaryButtonText}>Log In</Text>
                             </TouchableOpacity>
 
-
-
                             {/* Footer Terms */}
                             <View style={styles.footerContainer}>
                                 <Text style={styles.footerText}>
@@ -167,7 +165,6 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.1,
         shadowRadius: 12,
         elevation: 8,
-        // backdropFilter removed as it's not supported
     },
     headline: {
         fontSize: 36,
@@ -228,45 +225,47 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         letterSpacing: 0.5,
     },
-    dividerContainer: {
-        position: 'relative',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 16,
-        marginBottom: 24,
-    },
-    dividerLine: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        height: 1,
-        backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    },
-    dividerText: {
-        backgroundColor: '#221910',
-        paddingHorizontal: 12,
-        fontSize: 12,
-        fontWeight: '600',
-        color: 'rgba(255, 255, 255, 0.4)',
-        textTransform: 'uppercase',
-        letterSpacing: 2,
-    },
-    socialButtonsContainer: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        gap: 16,
-        marginBottom: 32,
-    },
-    socialButton: {
-        flex: 1,
-        height: 48,
-        borderRadius: 8,
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.1)',
-        backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    },
+    // Removed unused divider styles:
+    // dividerContainer: {
+    //     position: 'relative',
+    //     alignItems: 'center',
+    //     justifyContent: 'center',
+    //     paddingVertical: 16,
+    //     marginBottom: 24,
+    // },
+    // dividerLine: {
+    //     position: 'absolute',
+    //     left: 0,
+    //     right: 0,
+    //     height: 1,
+    //     backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    // },
+    // dividerText: {
+    //     backgroundColor: '#221910',
+    //     paddingHorizontal: 12,
+    //     fontSize: 12,
+    //     fontWeight: '600',
+    //     color: 'rgba(255, 255, 255, 0.4)',
+    //     textTransform: 'uppercase',
+    //     letterSpacing: 2,
+    // },
+    // Removed unused social buttons styles:
+    // socialButtonsContainer: {
+    //     flexDirection: 'row',
+    //     justifyContent: 'space-between',
+    //     gap: 16,
+    //     marginBottom: 32,
+    // },
+    // socialButton: {
+    //     flex: 1,
+    //     height: 48,
+    //     borderRadius: 8,
+    //     justifyContent: 'center',
+    //     alignItems: 'center',
+    //     borderWidth: 1,
+    //     borderColor: 'rgba(255, 255, 255, 0.1)',
+    //     backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    // },
     footerContainer: {
         alignItems: 'center',
     },

@@ -1,6 +1,7 @@
-import React from 'react';
+// app/(user)/_layout.tsx
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import React from 'react';
 
 export default function UserLayout() {
     return (
@@ -9,19 +10,15 @@ export default function UserLayout() {
             <Stack
                 screenOptions={{
                     headerShown: false,
-                    contentStyle: { backgroundColor: '#221910' },
                     animation: 'slide_from_right',
+                    contentStyle: { backgroundColor: '#221910' },
                 }}
             >
+                <Stack.Screen name="HomeTabs" />
                 <Stack.Screen name="HomeScreen" />
-                <Stack.Screen name="ProfileScreen" />
-                <Stack.Screen name="CartScreen" />
-                <Stack.Screen name="CategoryScreen" />
-                <Stack.Screen name="CheckoutScreen" />
                 <Stack.Screen name="FoodDetailScreen" />
-                <Stack.Screen name="NotificationsScreen" />
-                <Stack.Screen name="AddAddressScreen" />
-                <Stack.Screen name="EditCartItemScreen" />
+                <Stack.Screen name="CartFlow" />
+                <Stack.Screen name="ProfileScreen" />
             </Stack>
         </>
     );

@@ -1,30 +1,30 @@
 import {
-    User,
+    User as FirebaseUser,
     createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
     signOut,
     sendPasswordResetEmail,
     updateProfile,
-    UserCredential
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
-import { AuthUserData } from '../types';
-import { StorageService } from './StorageService';
+import { User } from '../types/user';
+import { BaseService } from './BaseService';
+import { validateRegister, validateLogin } from '../validation/auth';
 
 export interface RegisterData {
     email: string;
     password: string;
-    displayName: string;
     firstName: string;
     lastName: string;
     phone: string;
-    address?: {
-        street: string;
-        city: string;
-        postalCode: string;
-    };
-    role?: 'admin' | 'user';
+    confirmPassword: string;
+    acceptedTerms: boolean;
+}
+
+export interface LoginData {
+    email: string;
+    password: string;
 }
 
 export interface ProfileUpdateData {
@@ -33,25 +33,17 @@ export interface ProfileUpdateData {
     firstName?: string;
     lastName?: string;
     phone?: string;
-    address?: {
-        street?: string;
-        city?: string;
-        postalCode?: string;
-        label?: string;
-        isDefault?: boolean;
-    };
 }
 
-export class AuthService {
-    private storage: StorageService;
-    private readonly USER_STORAGE_KEY = 'user';
+export class AuthService extends BaseService<User> {
+    protected storageKey = 'user';
 
-    constructor() {
-        this.storage = StorageService.getInstance();
-    }
-
-    async register(data: RegisterData): Promise<AuthUserData> {
-        console.log('AuthService.register: Starting registration for', data.email);
+    async register(data: RegisterData): Promise<User> {
+        // Validate registration data
+        const validation = validateRegister(data);
+        if (!validation.isValid) {
+            throw new Error(JSON.stringify(validation.errors));
+        }
 
         try {
             const userCredential = await createUserWithEmailAndPassword(
@@ -60,171 +52,168 @@ export class AuthService {
                 data.password
             );
 
-            console.log('AuthService.register: Firebase user created', userCredential.user.uid);
-
-            // Update Firebase profile
+            // Update profile
             await updateProfile(userCredential.user, {
-                displayName: data.displayName,
+                displayName: `${data.firstName} ${data.lastName}`,
             });
 
-            console.log('AuthService.register: Firebase profile updated');
-
-            // Create user document
-            const userData = this.createUserDocumentData(userCredential.user, data);
-            console.log('AuthService.register: User data created', userData);
-
+            const userData = this.createUserData(userCredential.user, data);
             await this.saveUserToFirestore(userCredential.user.uid, userData);
-            console.log('AuthService.register: User saved to Firestore');
-
-            // Cache user data
-            await this.storage.set(this.USER_STORAGE_KEY, userData);
-            console.log('AuthService.register: User cached locally');
+            await this.cache(userData);
 
             return userData;
         } catch (error: any) {
-            console.error('AuthService.register: Error details:', {
-                code: error.code,
-                message: error.message,
-                name: error.name
-            });
-            throw error;
+            this.handleError(error, 'Registration');
         }
     }
 
-    async login(email: string, password: string): Promise<AuthUserData> {
-        console.log('AuthService.login: Attempting login for', email);
-        const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        const userData = await this.fetchUserData(userCredential.user);
+    async login(data: LoginData): Promise<User> {
+        // Validate login data
+        const validation = validateLogin(data);
+        if (!validation.isValid) {
+            throw new Error(JSON.stringify(validation.errors));
+        }
 
-        await this.storage.set(this.USER_STORAGE_KEY, userData);
-        console.log('AuthService.login: Login successful', userData);
-        return userData;
+        try {
+            const userCredential = await signInWithEmailAndPassword(
+                auth,
+                data.email,
+                data.password
+            );
+
+            const userData = await this.fetchUserData(userCredential.user);
+            await this.cache(userData);
+
+            return userData;
+        } catch (error: any) {
+            this.handleError(error, 'Login');
+        }
     }
 
     async logout(): Promise<void> {
-        await signOut(auth);
-        await this.storage.remove(this.USER_STORAGE_KEY);
-        console.log('AuthService.logout: User logged out');
+        try {
+            await signOut(auth);
+            await this.clearCache();
+        } catch (error: any) {
+            this.handleError(error, 'Logout');
+        }
     }
 
     async resetPassword(email: string): Promise<void> {
-        await sendPasswordResetEmail(auth, email);
-        console.log('AuthService.resetPassword: Reset email sent to', email);
+        try {
+            await sendPasswordResetEmail(auth, email);
+        } catch (error: any) {
+            this.handleError(error, 'Password Reset');
+        }
     }
 
-    async updateUserProfile(updates: ProfileUpdateData): Promise<AuthUserData> {
+    async updateProfile(updates: ProfileUpdateData): Promise<User> {
         if (!auth.currentUser) {
             throw new Error('No authenticated user');
         }
 
-        // Update Firebase Auth
-        const firebaseUpdates: any = {};
-        if (updates.displayName) firebaseUpdates.displayName = updates.displayName;
-        if (updates.photoURL) firebaseUpdates.photoURL = updates.photoURL;
+        try {
+            if (updates.displayName) {
+                await updateProfile(auth.currentUser, {
+                    displayName: updates.displayName,
+                });
+            }
 
-        if (Object.keys(firebaseUpdates).length > 0) {
-            await updateProfile(auth.currentUser, firebaseUpdates);
+            const userDocRef = doc(db, 'users', auth.currentUser.uid);
+            const updateData: any = {
+                ...updates,
+                updatedAt: new Date().toISOString(),
+            };
+
+            await updateDoc(userDocRef, updateData);
+            const updatedData = await this.fetchUserData(auth.currentUser);
+            await this.cache(updatedData);
+
+            return updatedData;
+        } catch (error: any) {
+            this.handleError(error, 'Profile Update');
         }
-
-        // Update Firestore
-        const userDocRef = doc(db, 'users', auth.currentUser.uid);
-        const firestoreUpdates = {
-            ...updates,
-            updatedAt: new Date().toISOString()
-        };
-
-        await updateDoc(userDocRef, firestoreUpdates);
-
-        // Fetch updated data
-        const updatedData = await this.fetchUserData(auth.currentUser);
-        await this.storage.set(this.USER_STORAGE_KEY, updatedData);
-
-        console.log('AuthService.updateUserProfile: Profile updated', updates);
-        return updatedData;
     }
 
     async checkAdminStatus(userId: string): Promise<boolean> {
-        const userDocRef = doc(db, 'users', userId);
-        const userDoc = await getDoc(userDocRef);
+        try {
+            const userDocRef = doc(db, 'users', userId);
+            const userDoc = await getDoc(userDocRef);
 
-        if (userDoc.exists()) {
-            const data = userDoc.data() as AuthUserData;
-            return data.role === 'admin';
+            if (userDoc.exists()) {
+                const data = userDoc.data() as User;
+                return data.role === 'admin';
+            }
+
+            return false;
+        } catch (error: any) {
+            this.handleError(error, 'Admin Check');
         }
-
-        return false;
     }
 
-    // Make this public so AuthContext can use it
-    async fetchUserData(firebaseUser: User): Promise<AuthUserData> {
-        console.log('AuthService.fetchUserData: Fetching data for', firebaseUser.uid);
+    private async saveUserToFirestore(uid: string, userData: User): Promise<void> {
+        const userDocRef = doc(db, 'users', uid);
+        await setDoc(userDocRef, userData);
+    }
+
+    private async fetchUserData(firebaseUser: FirebaseUser): Promise<User> {
         const userDocRef = doc(db, 'users', firebaseUser.uid);
         const userDoc = await getDoc(userDocRef);
 
         if (userDoc.exists()) {
-            console.log('AuthService.fetchUserData: Found existing user data');
-            return userDoc.data() as AuthUserData;
+            const data = userDoc.data();
+            return {
+                id: firebaseUser.uid,
+                uid: firebaseUser.uid,
+                email: firebaseUser.email || '',
+                firstName: data.firstName || '',
+                lastName: data.lastName || '',
+                displayName: data.displayName || `${data.firstName} ${data.lastName}`,
+                phone: data.phone || '',
+                role: data.role || 'customer',
+                isActive: data.isActive !== false,
+                createdAt: data.createdAt?.toDate?.() || new Date(),
+                updatedAt: data.updatedAt?.toDate?.() || new Date(),
+            };
         }
 
-        // Create default user data if not exists
-        console.log('AuthService.fetchUserData: Creating new user document');
         const defaultData = this.createDefaultUserData(firebaseUser);
         await this.saveUserToFirestore(firebaseUser.uid, defaultData);
         return defaultData;
     }
 
-    private createUserDocumentData(firebaseUser: User, data: RegisterData): AuthUserData {
+    private createUserData(firebaseUser: FirebaseUser, data: RegisterData): User {
         return {
+            id: firebaseUser.uid,
             uid: firebaseUser.uid,
             email: data.email,
-            displayName: data.displayName,
             firstName: data.firstName,
             lastName: data.lastName,
+            displayName: `${data.firstName} ${data.lastName}`,
             phone: data.phone,
-            phoneNumber: data.phone,
-            photoURL: null,
-            role: data.role || 'user',
-            addresses: data.address ? [{
-                street: data.address.street,
-                city: data.address.city,
-                postalCode: data.address.postalCode,
-                suburb: '',
-                province: '',
-                country: 'South Africa',
-                label: 'Home',
-                isDefault: true
-            }] : [],
+            role: 'customer',
             isActive: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
+            createdAt: new Date(),
+            updatedAt: new Date(),
         };
     }
 
-    private async saveUserToFirestore(uid: string, userData: AuthUserData): Promise<void> {
-        const userDocRef = doc(db, 'users', uid);
-        await setDoc(userDocRef, userData);
-        console.log('AuthService.saveUserToFirestore: Saved user to Firestore', uid);
-    }
-
-    private createDefaultUserData(firebaseUser: User): AuthUserData {
+    private createDefaultUserData(firebaseUser: FirebaseUser): User {
         const displayName = firebaseUser.displayName || 'User';
         const nameParts = displayName.split(' ');
 
         return {
+            id: firebaseUser.uid,
             uid: firebaseUser.uid,
-            email: firebaseUser.email,
-            displayName: displayName,
+            email: firebaseUser.email || '',
             firstName: nameParts[0] || '',
             lastName: nameParts.slice(1).join(' ') || '',
+            displayName: displayName,
             phone: firebaseUser.phoneNumber || '',
-            phoneNumber: firebaseUser.phoneNumber,
-            photoURL: firebaseUser.photoURL,
-            role: 'user',
-            addresses: [],
+            role: 'customer',
             isActive: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
+            createdAt: new Date(),
+            updatedAt: new Date(),
         };
     }
 }
-

@@ -7,5 +7,4 @@ export * from './order';
 export * from './restaurant';
 export * from './analytics';
 export * from './navigation';
-export * from './firestore';
-export * from './api'; 
+export * from './api';

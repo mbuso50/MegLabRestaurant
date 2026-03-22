@@ -1,7 +1,7 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import { Alert } from 'react-native';
 
-interface FetchOptions<T> {
+export interface FetchOptions<T> {
     showError?: boolean;
     successMessage?: string;
     onSuccess?: (data: T) => void;
@@ -9,27 +9,17 @@ interface FetchOptions<T> {
     showSuccess?: boolean;
 }
 
-interface FetchState<T> {
-    data: T | null;
-    loading: boolean;
-    error: string | null;
-}
+export function useSafeFetch<T>(initialData: T | null = null) {
+    const [state, setState] = useState({
+        data: initialData,
+        loading: false,
+        error: null as string | null,
+    });
 
-export class FetchController<T> {
-    private setStateCallback: (updater: (prevState: FetchState<T>) => FetchState<T>) => void;
-
-    constructor(setter: (updater: (prevState: FetchState<T>) => FetchState<T>) => void) {
-        this.setStateCallback = setter;
-    }
-
-    private setState(state: Partial<FetchState<T>>) {
-        this.setStateCallback(prev => ({ ...prev, ...state }));
-    }
-
-    async execute(
+    const fetchData = useCallback(async (
         fetchFunction: () => Promise<T>,
         options: FetchOptions<T> = {}
-    ): Promise<T> {
+    ): Promise<T> => {
         const {
             showError = true,
             successMessage,
@@ -38,71 +28,44 @@ export class FetchController<T> {
             showSuccess = false
         } = options;
 
-        this.setState({ loading: true, error: null });
+        setState(prev => ({ ...prev, loading: true, error: null }));
 
         try {
             const data = await fetchFunction();
 
-            this.setState({ data, loading: false, error: null });
+            setState({ data, loading: false, error: null });
 
             if (showSuccess && successMessage) {
                 Alert.alert('Success', successMessage);
             }
 
-            if (onSuccess) {
-                onSuccess(data);
-            }
-
+            onSuccess?.(data);
             return data;
         } catch (error: any) {
             const errorMessage = error.message || 'An error occurred';
 
-            this.setState({ loading: false, error: errorMessage });
+            setState(prev => ({ ...prev, loading: false, error: errorMessage }));
 
             if (showError) {
                 Alert.alert('Error', errorMessage);
             }
 
-            if (onError) {
-                onError(error);
-            }
-
+            onError?.(error);
             throw error;
         }
-    }
-
-    reset() {
-        this.setState({ data: null, loading: false, error: null });
-    }
-
-    setData(data: T) {
-        this.setState({ data });
-    }
-}
-
-export function useSafeFetch<T>(initialData: T | null = null) {
-    const [state, setState] = useState<FetchState<T>>({
-        data: initialData,
-        loading: false,
-        error: null,
-    });
-
-    const controller = useRef(new FetchController<T>(setState)).current;
-
-    const fetchData = useCallback((
-        fetchFunction: () => Promise<T>,
-        options?: FetchOptions<T>
-    ) => {
-        return controller.execute(fetchFunction, options);
-    }, [controller]);
+    }, []);
 
     const reset = useCallback(() => {
-        controller.reset();
-    }, [controller]);
+        setState({
+            data: initialData,
+            loading: false,
+            error: null,
+        });
+    }, [initialData]);
 
     const setData = useCallback((data: T) => {
-        controller.setData(data);
-    }, [controller]);
+        setState(prev => ({ ...prev, data }));
+    }, []);
 
     return {
         ...state,
@@ -112,10 +75,47 @@ export function useSafeFetch<T>(initialData: T | null = null) {
     };
 }
 
-// Factory pattern for typed fetch hooks
-export const createFetchHook = <T>(initialData?: T) => {
-    return () => useSafeFetch<T>(initialData || null);
-};
+export function useServiceFetch<S, T>(
+    service: S,
+    methodName: keyof S,
+    initialData?: T
+) {
+    const [state, setState] = useState({
+        data: initialData || null as T | null,
+        loading: false,
+        error: null as string | null,
+    });
 
-// Convenience hooks
-export const useFetch = useSafeFetch;
+    const execute = useCallback(async (...args: any[]): Promise<T> => {
+        setState(prev => ({ ...prev, loading: true, error: null }));
+
+        try {
+            const method = (service as any)[methodName];
+            if (typeof method !== 'function') {
+                throw new Error(`Method ${String(methodName)} not found on service`);
+            }
+
+            const result = await method.call(service, ...args);
+            setState(prev => ({ ...prev, data: result, loading: false }));
+            return result;
+        } catch (error: any) {
+            const errorMessage = error.message || 'An error occurred';
+            setState(prev => ({ ...prev, error: errorMessage, loading: false }));
+            throw error;
+        }
+    }, [service, methodName]);
+
+    const reset = useCallback(() => {
+        setState({
+            data: initialData || null,
+            loading: false,
+            error: null
+        });
+    }, [initialData]);
+
+    return {
+        ...state,
+        execute,
+        reset,
+    };
+}

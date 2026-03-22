@@ -1,4 +1,9 @@
+// src/types/common.ts
 export type Currency = 'ZAR';
+export type PaymentMethod = 'cash' | 'card' | 'eft' | 'mobile_payment';
+export type PaymentStatus = 'pending' | 'completed' | 'failed' | 'refunded';
+export type UserRole = 'admin' | 'staff' | 'customer';
+
 export interface Address {
     id?: string;
     street: string;
@@ -9,55 +14,18 @@ export interface Address {
     country: string;
     isDefault?: boolean;
     label?: string;
-    coordinates?: {
-        latitude: number;
-        longitude: number;
-    };
+    coordinates?: Coordinates;
 }
-export const OrderStatusEnum = {
-    PENDING: 'pending',
-    CONFIRMED: 'confirmed',
-    PREPARING: 'preparing',
-    READY: 'ready',
-    DELIVERING: 'delivering',
-    DELIVERED: 'delivered',
-    CANCELLED: 'cancelled'
-} as const;
 
-export const OrderTypeEnum = {
-    DINE_IN: 'dine-in',
-    DELIVERY: 'delivery',
-    PICKUP: 'pickup',
-} as const;
+export interface Coordinates {
+    latitude: number;
+    longitude: number;
+}
 
-export type OrderStatus = typeof OrderStatusEnum[keyof typeof OrderStatusEnum];
-export type OrderType = typeof OrderTypeEnum[keyof typeof OrderTypeEnum];
-
-export type PaymentMethod =
-    | 'cash'
-    | 'card'
-    | 'eft'
-    | 'mobile_payment';
-
-export type PaymentStatus =
-    | 'pending'
-    | 'completed'
-    | 'failed'
-    | 'refunded';
-
-export type UserRole =
-    | 'admin'
-    | 'staff'
-    | 'customer';
-
-export interface Category {
-    id: string;
-    name: string;
-    description?: string;
-    icon: string;
-    image?: string;
-    isActive: boolean;
-    sortOrder: number;
+export interface Timestamps {
+    createdAt: Date | string;
+    updatedAt: Date | string;
+    deletedAt?: Date | string | null;
 }
 
 export interface ApiResponse<T = any> {
@@ -85,13 +53,46 @@ export interface ApiError {
     errors?: Record<string, string[]>;
 }
 
-export interface Timestamps {
-    createdAt: Date | string;
-    updatedAt: Date | string;
+export interface BaseDocument {
+    id: string;
+    createdAt?: Date | string;
+    updatedAt?: Date | string;
     deletedAt?: Date | string | null;
 }
 
-export interface Coordinates {
-    latitude: number;
-    longitude: number;
+export type WithDates<T extends BaseDocument> = Omit<T, 'createdAt' | 'updatedAt' | 'deletedAt'> & {
+    createdAt: Date;
+    updatedAt: Date;
+    deletedAt?: Date | null;
+};
+
+// Enums
+export const OrderStatusEnum = {
+    PENDING: 'pending',
+    CONFIRMED: 'confirmed',
+    PREPARING: 'preparing',
+    READY: 'ready',
+    DELIVERING: 'delivering',
+    DELIVERED: 'delivered',
+    CANCELLED: 'cancelled'
+} as const;
+
+export const OrderTypeEnum = {
+    DINE_IN: 'dine-in',
+    DELIVERY: 'delivery',
+    PICKUP: 'pickup',
+} as const;
+
+export type OrderStatus = typeof OrderStatusEnum[keyof typeof OrderStatusEnum];
+export type OrderType = typeof OrderTypeEnum[keyof typeof OrderTypeEnum];
+
+// Categories
+export interface Category {
+    id: string;
+    name: string;
+    description?: string;
+    icon: string;
+    image?: string;
+    isActive: boolean;
+    sortOrder: number;
 }

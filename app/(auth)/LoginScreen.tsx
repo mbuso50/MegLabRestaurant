@@ -16,13 +16,14 @@ import {
 } from 'react-native';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Href } from 'expo-router';
-import { useAuth } from '../../src/context/AuthContext';
+// Remove unused Href import
+// import { Href } from 'expo-router';
+import { useAuthContext } from '../../src/context/AuthContext'; // Changed from useAuth to useAuthContext
 import { validateLogin } from '../../src/validation/auth';
 
 export default function LoginScreen() {
     const router = useRouter();
-    const { login, isLoading } = useAuth();
+    const { login, isLoading } = useAuthContext();
 
     const [formData, setFormData] = useState({
         email: '',
@@ -32,14 +33,6 @@ export default function LoginScreen() {
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [showPassword, setShowPassword] = useState(false);
     const [localLoading, setLocalLoading] = useState(false);
-
-    // ✅ FIXED: Correct navigation paths based on your file structure
-    const fallbackRoutes = [
-        '/',                    // Root/index route
-        '/(user)/HomeScreen',   // User home
-        '/(admin)/AdminDashboardScreen', // Admin dashboard
-    ] as const;
-
     const handleInputChange = (field: string, value: string) => {
         setFormData(prev => ({ ...prev, [field]: value }));
         if (errors[field]) {
@@ -133,21 +126,6 @@ export default function LoginScreen() {
             ]);
         } finally {
             setLocalLoading(false);
-        }
-    };
-
-    // ✅ FIXED: Test button with correct paths
-    const testNavigation = async (route: Href) => {
-        console.log(`Testing navigation to: ${route}`);
-        try {
-            // Use push instead of replace for testing so you can go back
-            await router.push(route);
-            console.log(`Test navigation to ${route} successful`);
-        } catch (error: any) {
-            Alert.alert('Navigation Test Failed',
-                `Route: ${route}\nError: ${error.message || 'Unknown error'}`
-            );
-            console.error(`Test navigation to ${route} failed:`, error);
         }
     };
 
@@ -430,21 +408,6 @@ const styles = StyleSheet.create({
         paddingTop: 4,
         lineHeight: 22,
     },
-    adminNote: {
-        backgroundColor: 'rgba(236, 127, 19, 0.1)',
-        padding: 12,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: 'rgba(236, 127, 19, 0.3)',
-        marginBottom: 16,
-        width: '100%',
-    },
-    adminNoteText: {
-        color: '#ec7f13',
-        fontSize: 14,
-        textAlign: 'center',
-        fontWeight: '500',
-    },
     formContainer: {
         width: '100%',
         gap: 20,
@@ -534,38 +497,6 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '700',
         letterSpacing: 0.015,
-    },
-    testButtonsContainer: {
-        width: '100%',
-        marginTop: 10,
-        padding: 10,
-        backgroundColor: 'rgba(0,0,0,0.2)',
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: '#54473b',
-    },
-    testLabel: {
-        color: '#b9ab9d',
-        fontSize: 12,
-        marginBottom: 5,
-        textAlign: 'center',
-    },
-    testButtonsRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        gap: 5,
-    },
-    testButton: {
-        flex: 1,
-        padding: 8,
-        backgroundColor: '#27211c',
-        borderRadius: 6,
-        alignItems: 'center',
-    },
-    testButtonText: {
-        color: '#ec7f13',
-        fontSize: 11,
-        fontWeight: '500',
     },
     dividerContainer: {
         flexDirection: 'row',

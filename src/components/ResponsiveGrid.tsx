@@ -1,12 +1,12 @@
 import React, { ReactNode } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { useResponsive } from '../context/ResponsiveContext';
-import { spacing } from '../utils/responsive';
+import { useResponsive } from '@/context/ResponsiveContext';
+import { spacing, SpacingKey } from '@/utils/responsive';
 
 interface ResponsiveGridProps {
     children: ReactNode;
     columns?: number | { xs?: number; sm?: number; md?: number; lg?: number; xl?: number };
-    spacing?: keyof typeof spacing | number;
+    spacing?: SpacingKey | number;
     itemMinWidth?: number;
     alignItems?: 'flex-start' | 'center' | 'flex-end' | 'stretch';
     style?: any;
@@ -20,7 +20,7 @@ export function ResponsiveGrid({
     alignItems = 'stretch',
     style,
 }: ResponsiveGridProps) {
-    const { deviceSize, windowWidth, isPhone } = useResponsive();
+    const { deviceSize, windowWidth } = useResponsive();
 
     // Determine column count
     const getColumnCount = (): number => {

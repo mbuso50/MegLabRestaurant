@@ -3,51 +3,105 @@ import {
     View,
     Text,
     StyleSheet,
+    TouchableOpacity,
+    ScrollView,
     SafeAreaView,
     StatusBar,
-    TouchableOpacity,
-    Dimensions,
     Image,
+    Dimensions,
 } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
+import MapView, { Marker, Polyline } from 'react-native-maps';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-// Mock locations for the delivery
-const RESTAURANT_LOCATION = {
-    latitude: 40.7128,
-    longitude: -74.0060,
-    title: 'MegLab Ramen House',
-    description: 'Your order is being prepared here',
-};
+interface OrderItem {
+    id: string;
+    name: string;
+    quantity: number;
+    price: number;
+    image?: string;
+}
 
-const DELIVERY_LOCATION = {
-    latitude: 40.7295,
-    longitude: -73.9965,
-    title: 'Your Location',
-    description: 'Delivery destination',
-};
-
-const DELIVER_LOCATION = {
-    latitude: 40.7210,
-    longitude: -73.9990,
-    title: 'Delivery Partner',
-    description: 'Your order is on the way',
-};
+interface DeliveryInfo {
+    orderId: string;
+    estimatedArrival: number; // minutes
+    deliveryPartner: {
+        name: string;
+        rating: number;
+        vehicle: string;
+        plate: string;
+        phone: string;
+        avatar?: string;
+    };
+    items: OrderItem[];
+    total: number;
+}
 
 export default function TrackOrderScreen() {
     const router = useRouter();
+    const { id } = useLocalSearchParams();
+
     const [deliveryTime, setDeliveryTime] = useState(15); // minutes
-    const [deliveryPartner, setDeliveryPartner] = useState({
-        name: 'John D.',
-        rating: 4.8,
-        vehicle: 'Motorcycle',
-        plate: 'ABC-123',
-        phone: '+1 (555) 123-4567',
+    const [deliveryInfo] = useState<DeliveryInfo>({
+        orderId: `#MLAB-${id || '789012'}`,
+        estimatedArrival: 15,
+        deliveryPartner: {
+            name: 'John D.',
+            rating: 4.8,
+            vehicle: 'Motorcycle',
+            plate: 'ABC-123',
+            phone: '+1 (555) 123-4567',
+            avatar: 'https://via.placeholder.com/100',
+        },
+        items: [
+            {
+                id: '1',
+                name: 'Spicy Miso Ramen',
+                quantity: 1,
+                price: 14.00,
+                image: 'https://via.placeholder.com/150',
+            },
+            {
+                id: '2',
+                name: 'Gyoza (6pc)',
+                quantity: 1,
+                price: 6.50,
+                image: 'https://via.placeholder.com/150',
+            },
+            {
+                id: '3',
+                name: 'Green Tea',
+                quantity: 2,
+                price: 6.00,
+            },
+        ],
+        total: 37.09,
     });
-    const [mapRegion, setMapRegion] = useState({
+
+    const [locations] = useState({
+        restaurant: {
+            latitude: 40.7128,
+            longitude: -74.0060,
+            title: 'MegLab Ramen House',
+            description: 'Your order is being prepared here',
+        },
+        destination: {
+            latitude: 40.7295,
+            longitude: -73.9965,
+            title: 'Your Location',
+            description: 'Delivery destination',
+        },
+        driver: {
+            latitude: 40.7210,
+            longitude: -73.9990,
+            title: 'Delivery Partner',
+            description: 'Your order is on the way',
+        },
+    });
+
+    const [mapRegion] = useState({
         latitude: 40.7215,
         longitude: -73.9987,
         latitudeDelta: 0.05,
@@ -74,18 +128,46 @@ export default function TrackOrderScreen() {
     };
 
     const handleCallDelivery = () => {
-        console.log('Calling delivery partner:', deliveryPartner.phone);
+        console.log('Calling delivery partner:', deliveryInfo.deliveryPartner.phone);
         // Implement calling functionality
+        // Linking.openURL(`tel:${deliveryInfo.deliveryPartner.phone}`)
     };
 
     const handleMessageDelivery = () => {
         console.log('Messaging delivery partner');
         // Implement messaging functionality
+        // Linking.openURL(`sms:${deliveryInfo.deliveryPartner.phone}`)
     };
 
     const handleViewOrderDetails = () => {
-        router.push('/(orders)/PlacingOrderScreen');
+        // FIXED: Use proper route
+        router.push({
+            pathname: '/(orders)/OrderDetailScreen',
+            params: { id: id as string }
+        });
     };
+
+    const handleGoHome = () => {
+        // FIXED: Use proper route
+        router.replace({ pathname: '/(user)/HomeScreen' });
+    };
+
+    const renderOrderItem = (item: OrderItem) => (
+        <View key={item.id} style={styles.orderItem}>
+            {item.image && (
+                <Image
+                    source={{ uri: item.image }}
+                    style={styles.itemImage}
+                    resizeMode="cover"
+                />
+            )}
+            <View style={styles.itemDetails}>
+                <Text style={styles.itemName}>{item.name}</Text>
+                <Text style={styles.itemQuantity}>×{item.quantity}</Text>
+            </View>
+            <Text style={styles.itemPrice}>${(item.price * item.quantity).toFixed(2)}</Text>
+        </View>
+    );
 
     return (
         <SafeAreaView style={styles.container}>
@@ -102,9 +184,14 @@ export default function TrackOrderScreen() {
                 </TouchableOpacity>
                 <View style={styles.headerCenter}>
                     <Text style={styles.headerTitle}>Live Tracking</Text>
-                    <Text style={styles.orderId}>#MLAB-789012</Text>
+                    <Text style={styles.orderId}>{deliveryInfo.orderId}</Text>
                 </View>
-                <View style={styles.placeholder} />
+                <TouchableOpacity
+                    style={styles.homeButton}
+                    onPress={handleGoHome}
+                >
+                    <MaterialIcons name="home" size={24} color="white" />
+                </TouchableOpacity>
             </View>
 
             {/* Map View */}
@@ -114,12 +201,13 @@ export default function TrackOrderScreen() {
                     region={mapRegion}
                     showsUserLocation={true}
                     showsMyLocationButton={true}
+                    showsPointsOfInterest={false}
                 >
+                    {/* Restaurant Marker */}
                     <Marker
-                        coordinate={RESTAURANT_LOCATION}
-                        title={RESTAURANT_LOCATION.title}
-                        description={RESTAURANT_LOCATION.description}
-                        pinColor="#ec7f13"
+                        coordinate={locations.restaurant}
+                        title={locations.restaurant.title}
+                        description={locations.restaurant.description}
                     >
                         <View style={styles.markerContainer}>
                             <View style={[styles.marker, styles.restaurantMarker]}>
@@ -128,11 +216,11 @@ export default function TrackOrderScreen() {
                         </View>
                     </Marker>
 
+                    {/* Destination Marker */}
                     <Marker
-                        coordinate={DELIVERY_LOCATION}
-                        title={DELIVERY_LOCATION.title}
-                        description={DELIVERY_LOCATION.description}
-                        pinColor="#3b82f6"
+                        coordinate={locations.destination}
+                        title={locations.destination.title}
+                        description={locations.destination.description}
                     >
                         <View style={styles.markerContainer}>
                             <View style={[styles.marker, styles.destinationMarker]}>
@@ -141,17 +229,26 @@ export default function TrackOrderScreen() {
                         </View>
                     </Marker>
 
+                    {/* Driver Marker */}
                     <Marker
-                        coordinate={DELIVER_LOCATION}
-                        title={DELIVER_LOCATION.title}
-                        description={DELIVER_LOCATION.description}
+                        coordinate={locations.driver}
+                        title={locations.driver.title}
+                        description={locations.driver.description}
                     >
                         <View style={styles.markerContainer}>
-                            <View style={[styles.marker, styles.deliveryMarker]}>
+                            <View style={[styles.marker, styles.driverMarker]}>
                                 <MaterialIcons name="delivery-dining" size={20} color="white" />
                             </View>
                         </View>
                     </Marker>
+
+                    {/* Route Line */}
+                    <Polyline
+                        coordinates={[locations.restaurant, locations.driver, locations.destination]}
+                        strokeColor="#ec7f13"
+                        strokeWidth={3}
+                        lineDashPattern={[10, 10]}
+                    />
                 </MapView>
 
                 {/* ETA Overlay */}
@@ -167,93 +264,92 @@ export default function TrackOrderScreen() {
                 </View>
             </View>
 
-            {/* Delivery Partner Info */}
-            <View style={styles.deliveryPartnerCard}>
-                <View style={styles.deliveryPartnerHeader}>
-                    <View style={styles.driverInfo}>
-                        <View style={styles.driverAvatar}>
-                            <MaterialIcons name="person" size={24} color="white" />
-                        </View>
-                        <View style={styles.driverDetails}>
-                            <Text style={styles.driverName}>{deliveryPartner.name}</Text>
-                            <View style={styles.driverRating}>
-                                <MaterialIcons name="star" size={14} color="#fbbf24" />
-                                <Text style={styles.ratingText}>{deliveryPartner.rating}</Text>
-                                <Text style={styles.vehicleText}> • {deliveryPartner.vehicle}</Text>
+            <ScrollView
+                style={styles.content}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.contentContainer}
+            >
+                {/* Delivery Partner Info */}
+                <View style={styles.deliveryPartnerCard}>
+                    <View style={styles.deliveryPartnerHeader}>
+                        <View style={styles.driverInfo}>
+                            <View style={styles.driverAvatar}>
+                                {deliveryInfo.deliveryPartner.avatar ? (
+                                    <Image
+                                        source={{ uri: deliveryInfo.deliveryPartner.avatar }}
+                                        style={styles.avatarImage}
+                                    />
+                                ) : (
+                                    <MaterialIcons name="person" size={24} color="white" />
+                                )}
+                            </View>
+                            <View style={styles.driverDetails}>
+                                <Text style={styles.driverName}>{deliveryInfo.deliveryPartner.name}</Text>
+                                <View style={styles.driverRating}>
+                                    <MaterialIcons name="star" size={14} color="#fbbf24" />
+                                    <Text style={styles.ratingText}>{deliveryInfo.deliveryPartner.rating}</Text>
+                                    <Text style={styles.vehicleText}> • {deliveryInfo.deliveryPartner.vehicle}</Text>
+                                </View>
                             </View>
                         </View>
+                        <Text style={styles.plateText}>{deliveryInfo.deliveryPartner.plate}</Text>
                     </View>
-                    <Text style={styles.plateText}>{deliveryPartner.plate}</Text>
-                </View>
 
-                {/* Action Buttons */}
-                <View style={styles.deliveryActions}>
-                    <TouchableOpacity
-                        style={[styles.deliveryButton, styles.callButton]}
-                        onPress={handleCallDelivery}
-                    >
-                        <MaterialIcons name="call" size={20} color="white" />
-                        <Text style={styles.deliveryButtonText}>Call</Text>
-                    </TouchableOpacity>
+                    {/* Action Buttons */}
+                    <View style={styles.deliveryActions}>
+                        <TouchableOpacity
+                            style={[styles.deliveryButton, styles.callButton]}
+                            onPress={handleCallDelivery}
+                        >
+                            <MaterialIcons name="call" size={20} color="white" />
+                            <Text style={styles.deliveryButtonText}>Call</Text>
+                        </TouchableOpacity>
 
-                    <TouchableOpacity
-                        style={[styles.deliveryButton, styles.messageButton]}
-                        onPress={handleMessageDelivery}
-                    >
-                        <MaterialIcons name="message" size={20} color="#ec7f13" />
-                        <Text style={[styles.deliveryButtonText, styles.messageButtonText]}>Message</Text>
-                    </TouchableOpacity>
-                </View>
-            </View>
-
-            {/* Order Summary */}
-            <View style={styles.orderSummaryCard}>
-                <View style={styles.orderSummaryHeader}>
-                    <Text style={styles.orderSummaryTitle}>Your Order</Text>
-                    <TouchableOpacity onPress={handleViewOrderDetails}>
-                        <Text style={styles.viewDetailsText}>View Details</Text>
-                    </TouchableOpacity>
-                </View>
-
-                <View style={styles.orderItems}>
-                    <View style={styles.orderItem}>
-                        <Text style={styles.orderItemName} numberOfLines={1}>
-                            Spicy Miso Ramen
-                        </Text>
-                        <Text style={styles.orderItemQuantity}>×1</Text>
-                    </View>
-                    <View style={styles.orderItem}>
-                        <Text style={styles.orderItemName} numberOfLines={1}>
-                            Gyoza (6pc)
-                        </Text>
-                        <Text style={styles.orderItemQuantity}>×1</Text>
-                    </View>
-                    <View style={styles.orderItem}>
-                        <Text style={styles.orderItemName} numberOfLines={1}>
-                            Green Tea
-                        </Text>
-                        <Text style={styles.orderItemQuantity}>×2</Text>
+                        <TouchableOpacity
+                            style={[styles.deliveryButton, styles.messageButton]}
+                            onPress={handleMessageDelivery}
+                        >
+                            <MaterialIcons name="message" size={20} color="#ec7f13" />
+                            <Text style={[styles.deliveryButtonText, styles.messageButtonText]}>Message</Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
 
-                <View style={styles.orderTotal}>
-                    <Text style={styles.totalLabel}>Total</Text>
-                    <Text style={styles.totalAmount}>$37.09</Text>
-                </View>
-            </View>
+                {/* Order Summary */}
+                <View style={styles.orderSummaryCard}>
+                    <View style={styles.orderSummaryHeader}>
+                        <Text style={styles.orderSummaryTitle}>Your Order</Text>
+                        <TouchableOpacity onPress={handleViewOrderDetails}>
+                            <Text style={styles.viewDetailsText}>View Details</Text>
+                        </TouchableOpacity>
+                    </View>
 
-            {/* Safety Tips */}
-            <View style={styles.safetyTipsCard}>
-                <View style={styles.safetyTipsHeader}>
-                    <MaterialIcons name="shield" size={20} color="#ec7f13" />
-                    <Text style={styles.safetyTipsTitle}>Safety Tips</Text>
+                    <View style={styles.orderItems}>
+                        {deliveryInfo.items.map(renderOrderItem)}
+                    </View>
+
+                    <View style={styles.orderTotal}>
+                        <Text style={styles.totalLabel}>Total</Text>
+                        <Text style={styles.totalAmount}>${deliveryInfo.total.toFixed(2)}</Text>
+                    </View>
                 </View>
-                <Text style={styles.safetyTipsText}>
-                    • Please verify your order before accepting{'\n'}
-                    • Maintain social distance during delivery{'\n'}
-                    • Use contactless payment when possible
-                </Text>
-            </View>
+
+                {/* Safety Tips */}
+                <View style={styles.safetyTipsCard}>
+                    <View style={styles.safetyTipsHeader}>
+                        <MaterialIcons name="shield" size={20} color="#ec7f13" />
+                        <Text style={styles.safetyTipsTitle}>Safety Tips</Text>
+                    </View>
+                    <Text style={styles.safetyTipsText}>
+                        • Please verify your order before accepting{'\n'}
+                        • Maintain social distance during delivery{'\n'}
+                        • Use contactless payment when possible
+                    </Text>
+                </View>
+
+                {/* Bottom Spacer */}
+                <View style={styles.bottomSpacer} />
+            </ScrollView>
         </SafeAreaView>
     );
 }
@@ -297,11 +393,16 @@ const styles = StyleSheet.create({
         fontSize: 12,
         fontWeight: '500',
     },
-    placeholder: {
+    homeButton: {
         width: 40,
+        height: 40,
+        borderRadius: 20,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
     },
     mapContainer: {
-        flex: 1,
+        height: SCREEN_HEIGHT * 0.4,
         position: 'relative',
     },
     map: {
@@ -365,14 +466,23 @@ const styles = StyleSheet.create({
     destinationMarker: {
         backgroundColor: '#3b82f6',
     },
-    deliveryMarker: {
+    driverMarker: {
         backgroundColor: '#10b981',
+    },
+    content: {
+        flex: 1,
+    },
+    contentContainer: {
+        paddingBottom: 20,
     },
     deliveryPartnerCard: {
         backgroundColor: '#2a2016',
+        marginHorizontal: 16,
+        marginTop: 16,
+        borderRadius: 16,
         padding: 16,
-        borderTopWidth: 1,
-        borderTopColor: 'rgba(255, 255, 255, 0.05)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.05)',
     },
     deliveryPartnerHeader: {
         flexDirection: 'row',
@@ -392,6 +502,12 @@ const styles = StyleSheet.create({
         backgroundColor: '#393028',
         justifyContent: 'center',
         alignItems: 'center',
+        overflow: 'hidden',
+    },
+    avatarImage: {
+        width: '100%',
+        height: '100%',
+        borderRadius: 24,
     },
     driverDetails: {
         flex: 1,
@@ -457,9 +573,12 @@ const styles = StyleSheet.create({
     },
     orderSummaryCard: {
         backgroundColor: '#2a2016',
+        marginHorizontal: 16,
+        marginTop: 12,
+        borderRadius: 16,
         padding: 16,
-        borderTopWidth: 1,
-        borderTopColor: 'rgba(255, 255, 255, 0.05)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.05)',
     },
     orderSummaryHeader: {
         flexDirection: 'row',
@@ -483,19 +602,32 @@ const styles = StyleSheet.create({
     },
     orderItem: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 12,
     },
-    orderItemName: {
+    itemImage: {
+        width: 40,
+        height: 40,
+        borderRadius: 8,
+    },
+    itemDetails: {
+        flex: 1,
+    },
+    itemName: {
         color: '#9ca3af',
         fontSize: 14,
         fontWeight: '400',
-        flex: 1,
     },
-    orderItemQuantity: {
+    itemQuantity: {
+        color: '#ec7f13',
+        fontSize: 12,
+        fontWeight: '600',
+        marginTop: 2,
+    },
+    itemPrice: {
         color: 'white',
         fontSize: 14,
         fontWeight: '600',
-        marginLeft: 8,
     },
     orderTotal: {
         flexDirection: 'row',
@@ -516,9 +648,12 @@ const styles = StyleSheet.create({
     },
     safetyTipsCard: {
         backgroundColor: '#2a2016',
+        marginHorizontal: 16,
+        marginTop: 12,
+        borderRadius: 16,
         padding: 16,
-        borderTopWidth: 1,
-        borderTopColor: 'rgba(255, 255, 255, 0.05)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.05)',
     },
     safetyTipsHeader: {
         flexDirection: 'row',
@@ -535,5 +670,8 @@ const styles = StyleSheet.create({
         color: '#9ca3af',
         fontSize: 12,
         lineHeight: 18,
+    },
+    bottomSpacer: {
+        height: 20,
     },
 });

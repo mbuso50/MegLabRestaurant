@@ -14,20 +14,19 @@ export interface User extends Timestamps {
     preferredCurrency?: 'ZAR';
     addresses?: Address[];
     favorites?: string[];
+    // Additional user metadata
+    idNumber?: string;
+    dateOfBirth?: string;
+    preferences?: UserPreferences;
 }
 
-export interface AuthUserData {
-    uid: string;
-    email: string | null;
-    firstName: string | null;
-    lastName: string | null;
-    displayName: string | null;
-    phone: string | null;
-    phoneNumber: string | null;
-    photoURL: string | null;
-    role: 'admin' | 'user';
-    addresses?: Address[];
-    isActive: boolean;
-    createdAt: string;
-    updatedAt: string;
+export interface UserPreferences {
+    notifications: {
+        email: boolean;
+        push: boolean;
+        sms: boolean;
+    };
+    theme: 'light' | 'dark' | 'auto';
+    language: string;
+    dietaryRestrictions?: string[];
 }

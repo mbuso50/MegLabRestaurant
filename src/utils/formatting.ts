@@ -1,135 +1,83 @@
-export const formatPrice = (price: number, includeSymbol: boolean = true): string => {
-    const formatted = price.toFixed(2);
-    return includeSymbol ? `R${formatted}` : formatted;
-};
+// src/utils/formatting.ts
 
-export const formatDate = (date: string | Date, includeTime: boolean = true): string => {
-    if (!date) return 'N/A';
+export function formatPhoneNumber(phoneNumber: string): string {
+    // Remove all non-numeric characters
+    const cleaned = phoneNumber.replace(/\D/g, '');
 
-    const d = new Date(date);
+    // South African phone number formatting
+    if (cleaned.length === 10 && cleaned.startsWith('0')) {
+        return cleaned.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3');
+    }
 
-    if (isNaN(d.getTime())) return 'Invalid date';
+    if (cleaned.length === 11 && cleaned.startsWith('27')) {
+        return cleaned.replace(/(\d{2})(\d{3})(\d{3})(\d{3})/, '+$1 $2 $3 $4');
+    }
+
+    return phoneNumber;
+}
+
+export function formatDate(date: Date | string, format: 'short' | 'medium' | 'long' = 'medium'): string {
+    const dateObj = typeof date === 'string' ? new Date(date) : date;
 
     const options: Intl.DateTimeFormatOptions = {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
         year: 'numeric',
-        ...(includeTime && {
-            hour: '2-digit',
-            minute: '2-digit',
-        }),
+        month: format === 'short' ? 'short' : 'long',
+        day: 'numeric',
     };
 
-    return d.toLocaleString('en-ZA', options);
-};
+    if (format === 'long') {
+        options.weekday = 'long';
+    }
 
-export const formatTime = (date: string | Date): string => {
-    if (!date) return 'N/A';
+    return dateObj.toLocaleDateString('en-ZA', options);
+}
 
-    const d = new Date(date);
+export function formatDateTime(date: Date | string): string {
+    const dateObj = typeof date === 'string' ? new Date(date) : date;
 
-    if (isNaN(d.getTime())) return 'Invalid time';
-
-    return d.toLocaleTimeString('en-ZA', {
+    return dateObj.toLocaleDateString('en-ZA', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
     });
-};
+}
 
-export const formatOrderStatus = (status: string): string => {
-    if (!status) return 'Unknown';
+export function formatTime(date: Date | string): string {
+    const dateObj = typeof date === 'string' ? new Date(date) : date;
 
-    return status
-        .split('_')
+    return dateObj.toLocaleTimeString('en-ZA', {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+export function truncateText(text: string, maxLength: number): string {
+    if (text.length <= maxLength) return text;
+    return text.substring(0, maxLength).trim() + '...';
+}
+
+export function capitalizeWords(text: string): string {
+    return text
+        .split(' ')
         .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
         .join(' ');
-};
+}
 
-export const formatPaymentStatus = (status: string): string => {
-    if (!status) return 'Pending';
+export function formatFileSize(bytes: number): string {
+    if (bytes === 0) return '0 Bytes';
 
-    return status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
-};
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
 
-export const formatPhoneNumber = (phone: string): string => {
-    if (!phone) return 'Not provided';
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
 
-    const cleaned = phone.replace(/\D/g, '');
-
-    if (cleaned.startsWith('27') && cleaned.length === 11) {
-        return `+27 ${cleaned.slice(2, 5)} ${cleaned.slice(5, 8)} ${cleaned.slice(8)}`;
-    }
-
-    return phone;
-};
-
-export const formatAddress = (address: any): string => {
-    if (!address) return 'No address provided';
-
-    if (typeof address === 'string') {
-        return address;
-    }
-
-    const parts = [
-        address.street,
-        address.suburb,
-        address.city,
-        address.province,
-        address.postalCode,
-        address.country,
-    ].filter(part => part && part.trim() !== '');
-
-    return parts.join(', ');
-};
-
-export const truncateText = (text: string, maxLength: number = 50): string => {
-    if (!text) return '';
-
-    if (text.length <= maxLength) {
-        return text;
-    }
-
-    return text.substring(0, maxLength) + '...';
-};
-
-export const formatQuantity = (quantity: number, itemName: string): string => {
-    if (quantity === 1) {
-        return `${quantity} ${itemName}`;
-    }
-
-    const pluralMap: Record<string, string> = {
-        'item': 'items',
-        'dish': 'dishes',
-        'piece': 'pieces',
-        'portion': 'portions',
-        'serving': 'servings',
-        'unit': 'units',
-    };
-
-    const plural = pluralMap[itemName.toLowerCase()] || `${itemName}s`;
-    return `${quantity} ${plural}`;
-};
-
-export const formatETA = (orderDate: string | Date, preparationTime: number = 30): string => {
-    if (!orderDate) return 'N/A';
-
-    const orderTime = new Date(orderDate);
-
-    if (isNaN(orderTime.getTime())) return 'Invalid date';
-
-    const estimatedTime = new Date(orderTime.getTime() + preparationTime * 60000);
-
-    const now = new Date();
-    const diffMinutes = Math.floor((estimatedTime.getTime() - now.getTime()) / 60000);
-
-    if (diffMinutes <= 0) {
-        return 'Delivered';
-    } else if (diffMinutes < 60) {
-        return `${diffMinutes} min`;
-    } else {
-        const hours = Math.floor(diffMinutes / 60);
-        const minutes = diffMinutes % 60;
-        return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-    }
-};
+export function formatIdNumber(idNumber: string): string {
+    if (!idNumber) return '';
+    const cleaned = idNumber.replace(/\D/g, '');
+    if (cleaned.length !== 13) return idNumber;
+    return cleaned.replace(/(\d{6})(\d{4})(\d{3})/, 'R1 R2 R3');
+}

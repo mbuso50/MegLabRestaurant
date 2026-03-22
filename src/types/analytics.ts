@@ -1,7 +1,7 @@
 import { OrderStatus, OrderType } from './common';
 
 export interface RevenueData {
-    total: number; // ZAR
+    total: number;
     daily: { date: string; amount: number }[];
     weekly: { week: string; amount: number }[];
     monthly: { month: string; amount: number }[];
@@ -11,7 +11,7 @@ export interface OrderAnalytics {
     total: number;
     byStatus: { status: OrderStatus; count: number }[];
     byType: { type: OrderType; count: number }[];
-    averageOrderValue: number; // ZAR
+    averageOrderValue: number;
     averageItemsPerOrder: number;
 }
 
@@ -19,15 +19,15 @@ export interface PopularItem {
     id: string;
     name: string;
     orders: number;
-    revenue: number; // ZAR
+    revenue: number;
     quantity: number;
 }
 
 export interface DeliveryMetrics {
-    onTimeRate: number; // percentage
-    averageDeliveryTime: number; // in minutes
+    onTimeRate: number;
+    averageDeliveryTime: number;
     totalDeliveries: number;
-    averagePreparationTime: number; // in minutes
+    averagePreparationTime: number;
 }
 
 export interface CustomerAnalytics {

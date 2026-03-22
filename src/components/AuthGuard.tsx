@@ -1,56 +1,52 @@
-import React, { useEffect } from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+// src/components/AuthGuard.tsx
+import { useAuthContext } from '@/context/AuthContext';
 import { useRouter, useSegments } from 'expo-router';
-import { useAuth } from '../context/AuthContext';
+import React, { useEffect } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-    const { user, userData, isLoading } = useAuth();
-    const segments = useSegments();
-    const router = useRouter();
+  const { user, userData, isLoading } = useAuthContext();
+  const segments = useSegments();
+  const router = useRouter();
 
-    useEffect(() => {
-        if (isLoading) return;
+  useEffect(() => {
+    if (isLoading) return;
 
-        const inAuthGroup = segments[0] === '(auth)';
-        const inUserGroup = segments[0] === '(user)';
-        const inAdminGroup = segments[0] === '(admin)';
+    const inAuth = segments[0] === '(auth)';
+    const inAdmin = segments[0] === '(admin)';
+    const inOrders = segments[0] === '(orders)';
 
-        if (!user && !inAuthGroup) {
-            // Redirect to login if not authenticated
-            router.replace('/(auth)/LoginScreen');
-        } else if (user && inAuthGroup) {
-            // Redirect from auth pages if already logged in
-            // Use userData.role instead of user.role
-            if (userData?.role === 'admin') {
-                router.replace('/(admin)/AdminDashboardScreen');
-            } else {
-                router.replace('/(user)/HomeScreen');
-            }
-        } else if (user && inAdminGroup && userData?.role !== 'admin') {
-            // Redirect non-admins from admin pages
-            router.replace('/(user)/HomeScreen');
-        } else if (user && inUserGroup && userData?.role === 'admin') {
-            // Optional: Redirect admins from user pages
-            router.replace('/(admin)/AdminDashboardScreen');
-        }
-    }, [user, userData, isLoading, segments]);
-
-    if (isLoading) {
-        return (
-            <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color="#ec7f13" />
-            </View>
-        );
+    if (!user && !inAuth) {
+      router.replace('/(auth)/WelcomeScreen');
+    } else if (user && inAuth) {
+      if (userData?.role === 'admin') {
+        router.replace('/(admin)/AdminDashboardScreen');
+      } else {
+        router.replace('/(user)/HomeScreen');
+      }
+    } else if (user && inAdmin && userData?.role !== 'admin') {
+      router.replace('/(user)/HomeScreen');
+    } else if (!user && inOrders) {
+      router.replace('/(auth)/LoginScreen');
     }
+  }, [user, userData, isLoading, segments]);
 
-    return <>{children}</>;
+  if (isLoading) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator size="large" color="#ec7f13" />
+      </View>
+    );
+  }
+
+  return <>{children}</>;
 }
 
 const styles = StyleSheet.create({
-    loadingContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#221910',
-    },
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#221910',
+  },
 });

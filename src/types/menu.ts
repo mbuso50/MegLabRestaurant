@@ -1,43 +1,59 @@
 import { Timestamps } from './common';
+
 export interface MenuItem extends Timestamps {
     id: string;
     name: string;
     description: string;
     price: number;
     category: string;
-    subcategory?: string;
     image: string;
+    imageUrl: string;
     available: boolean;
     featured: boolean;
     tags: string[];
     preparationTime: number;
-    popularity: number;
     calories?: number;
     ingredients: string[];
     allergens?: string[];
-    isVegetarian?: boolean;
-    isVegan?: boolean;
-    isSpicy?: boolean;
-    dietaryInfo?: string;
-    servingSize?: string;
+    dietaryInfo?: {
+        isVegetarian?: boolean;
+        isVegan?: boolean;
+        isGlutenFree?: boolean;
+        isSpicy?: boolean;
+    };
     customizable?: boolean;
-    sizes?: Array<{
-        id: string;
-        label: string;
-        price: number;
-    }>;
-    toppings?: Array<{
-        id: string;
-        label: string;
-        price: number;
-    }>;
-    // For compatibility
-    imageUrl?: string;
-    province?: string;
-    // Add rating properties
+
+    // Customization options
+    sizes?: MenuSizeOption[];
+    toppings?: MenuToppingOption[];
+    addons?: MenuAddonOption[];
+
+    // Analytics
+    popularity: number;
     rating?: number;
     ratingCount?: number;
     orderCount?: number;
+}
+
+export interface MenuSizeOption {
+    id: string;
+    label: string;
+    price: number;
+    description?: string;
+}
+
+export interface MenuToppingOption {
+    id: string;
+    label: string;
+    price: number;
+    category?: string;
+}
+
+export interface MenuAddonOption {
+    id: string;
+    label: string;
+    price: number;
+    type: 'side' | 'drink' | 'extra';
 }
 
 export interface MenuCategory {
@@ -48,25 +64,5 @@ export interface MenuCategory {
     image?: string;
     sortOrder: number;
     isActive: boolean;
-    items?: MenuItem[];
-}
-
-export interface CustomizationOption {
-    id: string;
-    name: string;
-    description?: string;
-    price: number;
-    isAvailable: boolean;
-}
-
-export interface MenuItemCustomization {
-    sides: CustomizationOption[];
-    drinks: CustomizationOption[];
-    extras: CustomizationOption[];
-    ingredients: {
-        id: string;
-        name: string;
-        isRemovable: boolean;
-        extraPrice?: number;
-    }[];
+    itemCount?: number;
 }

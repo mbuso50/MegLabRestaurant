@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
     View,
     Text,
@@ -8,16 +8,16 @@ import {
     SafeAreaView,
     Image,
     Dimensions,
-    Alert,
     Platform,
     RefreshControl,
     ActivityIndicator
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useAuth } from '../../src/context/AuthContext';
+import { useAuthContext } from '@/context/AuthContext';
 import { MaterialIcons } from '@expo/vector-icons';
-import { collection, query, where, getDocs, orderBy, Timestamp } from 'firebase/firestore';
-import { db } from '../../src/config/firebase';
+import { collection, query, where, getDocs, orderBy, Timestamp, onSnapshot } from 'firebase/firestore';
+import { db } from '@/config/firebase';
+import { COLORS } from '@/validation/color';
 
 const { width } = Dimensions.get('window');
 
@@ -49,21 +49,62 @@ interface DailyStats {
     totalCustomers: number;
     avgPrepTime: number;
     popularDish: string;
+    completedOrders: number;
 }
 
 export default function AdminDashboardScreen() {
     const router = useRouter();
-    const { user, userData, logout } = useAuth();
+    const { user } = useAuthContext();
     const [stats, setStats] = useState<DailyStats>({
         revenue: 0,
         activeOrders: 0,
         totalCustomers: 0,
         avgPrepTime: 22,
-        popularDish: 'Bunny Chow'
+        popularDish: 'Bunny Chow',
+        completedOrders: 0
     });
     const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+
+    useEffect(() => {
+        const activeStatuses = ['pending', 'preparing', 'cooking', 'ready'];
+        const ordersQuery = query(
+            collection(db, 'orders'),
+            where('status', 'in', activeStatuses),
+            orderBy('createdAt', 'desc')
+        );
+
+        const unsubscribe = onSnapshot(ordersQuery,
+            (snapshot) => {
+                const orders: RecentOrder[] = [];
+                snapshot.forEach(doc => {
+                    const data = doc.data();
+                    orders.push({
+                        id: doc.id,
+                        orderNumber: data.orderNumber || `ORD${doc.id.substring(0, 4).toUpperCase()}`,
+                        customerName: data.userName?.split(' ')[0] ||
+                            data.customerName?.split(' ')[0] ||
+                            'Customer',
+                        items: data.items?.length || data.totalItems || 0,
+                        amount: data.finalAmount || data.totalAmount || 0,
+                        status: data.status || 'pending',
+                        statusColor: getStatusColor(data.status),
+                        type: data.orderType || data.type || 'dining',
+                        time: formatTime(data.createdAt),
+                        timestamp: data.createdAt
+                    });
+                });
+                setRecentOrders(orders.slice(0, 5));
+                setStats(prev => ({ ...prev, activeOrders: orders.length }));
+            },
+            (error) => {
+                console.error('Error listening to orders:', error);
+            }
+        );
+
+        return () => unsubscribe();
+    }, []);
 
     useEffect(() => {
         loadDashboardData();
@@ -72,152 +113,87 @@ export default function AdminDashboardScreen() {
     const loadDashboardData = async () => {
         try {
             setLoading(true);
-
-            // Calculate start of today for Firestore query
             const today = new Date();
             today.setHours(0, 0, 0, 0);
             const todayTimestamp = Timestamp.fromDate(today);
 
-            // Fetch real orders from Firestore
-            const ordersRef = collection(db, 'orders');
-
-            // Query for active orders
-            const activeStatuses = ['pending', 'preparing', 'cooking', 'ready'];
-            const ordersQuery = query(
-                ordersRef,
-                where('status', 'in', activeStatuses),
-                orderBy('createdAt', 'desc')
-            );
-            const ordersSnapshot = await getDocs(ordersQuery);
-
-            // Query for today's orders (for revenue calculation)
             const todayOrdersQuery = query(
-                ordersRef,
+                collection(db, 'orders'),
                 where('createdAt', '>=', todayTimestamp),
                 where('status', 'in', ['completed', 'delivered', 'ready'])
             );
+
             const todaySnapshot = await getDocs(todayOrdersQuery);
 
-            // Process orders
-            const orders: RecentOrder[] = [];
             let todayRevenue = 0;
             let totalCustomersToday = new Set<string>();
+            let completedToday = 0;
 
-            // Process today's orders for revenue and customers
             todaySnapshot.forEach(doc => {
                 const data = doc.data();
                 todayRevenue += data.finalAmount || data.totalAmount || 0;
                 if (data.userId) {
                     totalCustomersToday.add(data.userId);
                 }
+                completedToday++;
             });
 
-            // Process active orders for display
-            ordersSnapshot.forEach(doc => {
+            const allOrdersQuery = query(
+                collection(db, 'orders'),
+                where('createdAt', '>=', Timestamp.fromDate(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)))
+            );
+
+            const allOrdersSnapshot = await getDocs(allOrdersQuery);
+            const dishCount: Record<string, number> = {};
+
+            allOrdersSnapshot.forEach(doc => {
                 const data = doc.data();
-                orders.push({
-                    id: doc.id,
-                    orderNumber: data.orderNumber || `ORD${doc.id.substring(0, 4).toUpperCase()}`,
-                    customerName: data.userName?.split(' ')[0] ||
-                        data.customerName?.split(' ')[0] ||
-                        'Customer',
-                    items: data.items?.length || data.totalItems || 0,
-                    amount: data.finalAmount || data.totalAmount || 0,
-                    status: data.status || 'pending',
-                    statusColor: getStatusColor(data.status),
-                    type: data.orderType || data.type || 'dining',
-                    time: formatTime(data.createdAt),
-                    timestamp: data.createdAt
+                data.items?.forEach((item: any) => {
+                    dishCount[item.name] = (dishCount[item.name] || 0) + item.quantity;
                 });
             });
 
-            setRecentOrders(orders.slice(0, 5));
+            const popularDish = Object.entries(dishCount)
+                .sort(([, a], [, b]) => b - a)[0]?.[0] || 'Bunny Chow';
 
-            // Update stats
             setStats(prev => ({
                 ...prev,
                 revenue: todayRevenue,
-                activeOrders: orders.length,
+                completedOrders: completedToday,
                 totalCustomers: totalCustomersToday.size,
+                popularDish,
             }));
 
         } catch (error: any) {
             console.error('Error loading dashboard data:', error);
-            Alert.alert(
-                'Error',
-                `Failed to load dashboard data: ${error.message || 'Please try again'}`
-            );
-
-            // Set fallback data for demo
             setStats(prev => ({
                 ...prev,
                 revenue: 5420.75,
                 activeOrders: 8,
                 totalCustomers: 127,
+                completedOrders: 42,
             }));
-
-            // Set sample orders for demo
-            setRecentOrders(getSampleOrders());
         } finally {
             setLoading(false);
             setRefreshing(false);
         }
     };
 
-    const getSampleOrders = (): RecentOrder[] => {
-        return [
-            {
-                id: '1',
-                orderNumber: 'ORD1234',
-                customerName: 'Thabo',
-                items: 3,
-                amount: 350.99,
-                status: 'preparing',
-                statusColor: getStatusColor('preparing'),
-                type: 'dining',
-                time: '5m ago'
-            },
-            {
-                id: '2',
-                orderNumber: 'ORD1235',
-                customerName: 'Nomsa',
-                items: 2,
-                amount: 245.50,
-                status: 'ready',
-                statusColor: getStatusColor('ready'),
-                type: 'delivery',
-                time: '12m ago'
-            },
-            {
-                id: '3',
-                orderNumber: 'ORD1236',
-                customerName: 'James',
-                items: 1,
-                amount: 125.00,
-                status: 'pending',
-                statusColor: getStatusColor('pending'),
-                type: 'takeaway',
-                time: '15m ago'
-            }
-        ];
-    };
-
     const getStatusColor = (status: string): string => {
         switch (status?.toLowerCase()) {
-            case 'pending': return '#f59e0b'; // Amber
+            case 'pending': return COLORS.state.warning;
             case 'preparing':
-            case 'cooking': return '#ec7f13'; // Orange
-            case 'ready': return '#10b981'; // Green
+            case 'cooking': return COLORS.primary.orange;
+            case 'ready': return COLORS.state.success;
             case 'completed':
-            case 'delivered': return '#10b981'; // Green
-            case 'cancelled': return '#ef4444'; // Red
-            default: return '#64748b'; // Gray
+            case 'delivered': return COLORS.state.success;
+            case 'cancelled': return COLORS.state.error;
+            default: return COLORS.text.tertiary;
         }
     };
 
     const formatTime = (timestamp: any): string => {
         if (!timestamp) return 'Just now';
-
         try {
             const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
             const now = new Date();
@@ -253,43 +229,21 @@ export default function AdminDashboardScreen() {
         loadDashboardData();
     };
 
-    const handleLogout = async () => {
-        Alert.alert(
-            'Logout',
-            'Are you sure you want to logout?',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Logout',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            await logout();
-                            router.replace('/(auth)/LoginScreen');
-                        } catch (error) {
-                            Alert.alert('Error', 'Failed to logout. Please try again.');
-                        }
-                    }
-                }
-            ]
-        );
-    };
-
     const quickActions: QuickAction[] = [
         {
             id: 1,
             title: 'Manage Menu',
             icon: 'restaurant-menu',
-            color: '#ec7f13',
-            screen: 'MenuManagement',
+            color: COLORS.primary.orange,
+            screen: '/(admin)/MenuManagementScreen',
             description: 'Add/Edit dishes'
         },
         {
             id: 2,
             title: 'Staff Roster',
             icon: 'groups',
-            color: '#3b82f6',
-            screen: 'StaffManagement',
+            color: COLORS.state.info,
+            screen: '/(admin)/StaffManagement',
             description: 'Manage team schedules'
         },
         {
@@ -297,43 +251,59 @@ export default function AdminDashboardScreen() {
             title: 'Sales Reports',
             icon: 'bar-chart',
             color: '#8b5cf6',
-            screen: 'Analytics',
+            screen: '/(admin)/AnalyticsScreen',
             description: 'View business analytics'
         },
         {
             id: 4,
             title: 'Kitchen Orders',
             icon: 'kitchen',
-            color: '#10b981',
-            screen: 'KitchenOrders',
+            color: COLORS.state.success,
+            screen: '/(admin)/KitchenOrders',
             description: 'Live kitchen orders'
         },
         {
             id: 5,
             title: 'Customer Bookings',
             icon: 'event-available',
-            color: '#ef4444',
-            screen: 'Reservations',
+            color: COLORS.state.error,
+            screen: '/(admin)/Reservations',
             description: 'Manage reservations'
         },
         {
             id: 6,
             title: 'Stock Control',
             icon: 'inventory',
-            color: '#f59e0b',
-            screen: 'Inventory',
+            color: COLORS.state.warning,
+            screen: '/(admin)/Inventory',
             description: 'Monitor ingredients'
         },
     ];
 
+    const greeting = useMemo(() => {
+        const hour = new Date().getHours();
+        if (hour < 12) return 'Molo, good morning';
+        if (hour < 18) return 'Molo, good afternoon';
+        return 'Molo, good evening';
+    }, []);
+
+    const currentDate = useMemo(() => {
+        return new Date().toLocaleDateString('en-ZA', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+        });
+    }, []);
+
     const renderStatCard = (title: string, value: any, icon: string, color: string, change: string) => (
-        <View style={[styles.statCard, { backgroundColor: '#2A221B', borderColor: 'rgba(255,255,255,0.05)' }]}>
+        <View style={[styles.statCard, { backgroundColor: COLORS.neutral.surface, borderColor: COLORS.neutral.borderLight }]}>
             <View style={styles.statHeader}>
                 <View style={[styles.statIcon, { backgroundColor: `${color}20` }]}>
                     <MaterialIcons name={icon as any} size={24} color={color} />
                 </View>
-                <View style={[styles.changeBadge, { backgroundColor: change.includes('+') ? '#10b98120' : '#ef444420' }]}>
-                    <Text style={[styles.changeText, { color: change.includes('+') ? '#10b981' : '#ef4444' }]}>
+                <View style={[styles.changeBadge, { backgroundColor: change.includes('+') ? `${COLORS.state.success}20` : `${COLORS.state.error}20` }]}>
+                    <Text style={[styles.changeText, { color: change.includes('+') ? COLORS.state.success : COLORS.state.error }]}>
                         {change}
                     </Text>
                 </View>
@@ -341,46 +311,39 @@ export default function AdminDashboardScreen() {
             <View style={styles.statContent}>
                 <Text style={styles.statTitle}>{title}</Text>
                 <Text style={styles.statValue}>
-                    {title.includes('Takings') ? formatCurrency(Number(value)) : value}
+                    {title.includes('Takings') || title.includes('Revenue') ? formatCurrency(Number(value)) : value}
                 </Text>
             </View>
         </View>
     );
 
-    const getGreeting = () => {
-        const hour = new Date().getHours();
-        if (hour < 12) return 'Molo, good morning';
-        if (hour < 18) return 'Molo, good afternoon';
-        return 'Molo, good evening';
-    };
-
     if (loading && !refreshing) {
         return (
-            <SafeAreaView style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color="#ec7f13" />
-                <Text style={styles.loadingText}>Loading dashboard...</Text>
+            <SafeAreaView style={styles.container}>
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color={COLORS.primary.orange} />
+                    <Text style={styles.loadingText}>Loading dashboard...</Text>
+                </View>
             </SafeAreaView>
         );
     }
 
     return (
         <SafeAreaView style={styles.container}>
-            {/* Header */}
             <View style={styles.header}>
                 <View style={styles.headerLeft}>
                     <View style={styles.avatarContainer}>
                         <Image
                             source={{
-                                uri: userData?.photoURL || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=500'
+                                uri: user?.photoURL || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=500'
                             }}
                             style={styles.avatar}
-                            defaultSource={require('../../assets/images/avetor.jpg')}
                         />
                         <View style={styles.onlineDot} />
                     </View>
                     <View>
-                        <Text style={styles.welcomeText}>{getGreeting()}</Text>
-                        <Text style={styles.userName}>{userData?.displayName || 'Admin'} </Text>
+                        <Text style={styles.welcomeText}>{greeting}</Text>
+                        <Text style={styles.userName}>{user?.firstName || 'Admin'} {user?.lastName || ''}</Text>
                         <View style={styles.roleContainer}>
                             <Text style={styles.roleBadge}>ADMIN</Text>
                             <Text style={styles.locationText}>Johannesburg, SA</Text>
@@ -389,9 +352,9 @@ export default function AdminDashboardScreen() {
                 </View>
                 <TouchableOpacity
                     style={styles.notificationButton}
-                    onPress={() => router.push('/(admin)/Notifications')}
+                    onPress={() => router.push('/(admin)/Profile')}
                 >
-                    <MaterialIcons name="notifications" size={24} color="white" />
+                    <MaterialIcons name="notifications" size={24} color={COLORS.text.primary} />
                     <View style={styles.notificationDot} />
                 </TouchableOpacity>
             </View>
@@ -403,22 +366,16 @@ export default function AdminDashboardScreen() {
                     <RefreshControl
                         refreshing={refreshing}
                         onRefresh={handleRefresh}
-                        tintColor="#ec7f13"
-                        colors={['#ec7f13']}
+                        tintColor={COLORS.primary.orange}
+                        colors={[COLORS.primary.orange]}
                     />
                 }
             >
-                {/* Today's Overview */}
                 <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionTitle}>📊 Today's Overview</Text>
-                    <Text style={styles.dateText}>
-                        {new Date().toLocaleDateString('en-ZA', {
-                            weekday: 'long',
-                            day: 'numeric',
-                            month: 'long',
-                            year: 'numeric'
-                        })}
+                    <Text style={styles.sectionTitle}>
+                        <MaterialIcons name="insights" size={20} color={COLORS.text.primary} /> Today's Overview
                     </Text>
+                    <Text style={styles.dateText}>{currentDate}</Text>
                 </View>
 
                 <ScrollView
@@ -427,18 +384,20 @@ export default function AdminDashboardScreen() {
                     style={styles.statsScroll}
                     contentContainerStyle={styles.statsScrollContent}
                 >
-                    {renderStatCard("Today's Takings", stats.revenue, 'payments', '#ec7f13', '+15%')}
-                    {renderStatCard('Active Orders', `${stats.activeOrders} orders`, 'receipt-long', '#3b82f6', '+8%')}
-                    {renderStatCard('Customers Served', stats.totalCustomers, 'group', '#8b5cf6', '+12%')}
-                    {renderStatCard('Avg Prep Time', `${stats.avgPrepTime} mins`, 'timer', '#10b981', '-5%')}
-                    {renderStatCard('Popular Dish', stats.popularDish, 'local-dining', '#ec4899', '🔥 Hot')}
+                    {renderStatCard("Today's Revenue", stats.revenue, 'payments', COLORS.primary.orange, '+15%')}
+                    {renderStatCard('Active Orders', `${stats.activeOrders} orders`, 'receipt-long', COLORS.state.info, '+8%')}
+                    {renderStatCard('Completed Today', stats.completedOrders, 'check-circle', COLORS.state.success, '+12%')}
+                    {renderStatCard('Customers', stats.totalCustomers, 'group', '#8b5cf6', '+5%')}
+                    {renderStatCard('Avg Prep Time', `${stats.avgPrepTime} mins`, 'timer', '#ec4899', '-5%')}
+                    {renderStatCard('Popular Dish', stats.popularDish, 'local-dining', COLORS.state.warning, 'Trending')}
                 </ScrollView>
 
-                {/* Quick Actions */}
                 <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionTitle}>⚡ Quick Actions</Text>
+                    <Text style={styles.sectionTitle}>
+                        <MaterialIcons name="bolt" size={20} color={COLORS.text.primary} /> Quick Actions
+                    </Text>
                     <TouchableOpacity onPress={handleRefresh}>
-                        <MaterialIcons name="refresh" size={20} color="#ec7f13" />
+                        <MaterialIcons name="refresh" size={20} color={COLORS.primary.orange} />
                     </TouchableOpacity>
                 </View>
 
@@ -446,20 +405,8 @@ export default function AdminDashboardScreen() {
                     {quickActions.map((action) => (
                         <TouchableOpacity
                             key={action.id}
-                            style={[styles.actionCard, { backgroundColor: '#2A221B', borderColor: 'rgba(255,255,255,0.05)' }]}
-                            onPress={() => {
-                                const screens: Record<string, string> = {
-                                    'MenuManagement': '/(admin)/MenuManagement',
-                                    'StaffManagement': '/(admin)/StaffManagement',
-                                    'Analytics': '/(admin)/Analytics',
-                                    'KitchenOrders': '/(admin)/KitchenOrders',
-                                    'Reservations': '/(admin)/Reservations',
-                                    'Inventory': '/(admin)/Inventory',
-                                };
-                                if (screens[action.screen]) {
-                                    router.push(screens[action.screen] as any);
-                                }
-                            }}
+                            style={[styles.actionCard, { backgroundColor: COLORS.neutral.surface, borderColor: COLORS.neutral.borderLight }]}
+                            onPress={() => router.push(action.screen as any)}
                         >
                             <View style={[styles.actionIcon, { backgroundColor: `${action.color}20` }]}>
                                 <MaterialIcons name={action.icon as any} size={28} color={action.color} />
@@ -470,24 +417,25 @@ export default function AdminDashboardScreen() {
                     ))}
                 </View>
 
-                {/* Recent Orders */}
                 <View style={styles.sectionHeader}>
                     <View>
-                        <Text style={styles.sectionTitle}>📋 Live Orders</Text>
+                        <Text style={styles.sectionTitle}>
+                            <MaterialIcons name="receipt-long" size={20} color={COLORS.text.primary} /> Live Orders
+                        </Text>
                         <Text style={styles.sectionSubtitle}>Real-time kitchen updates</Text>
                     </View>
                     <TouchableOpacity
                         style={styles.viewAllButton}
-                        onPress={() => router.push('/(admin)/OrderManagement')}
+                        onPress={() => router.push('/(admin)/Profile')}
                     >
                         <Text style={styles.viewAllText}>View All</Text>
-                        <MaterialIcons name="chevron-right" size={16} color="#ec7f13" />
+                        <MaterialIcons name="chevron-right" size={16} color={COLORS.primary.orange} />
                     </TouchableOpacity>
                 </View>
 
                 {recentOrders.length === 0 ? (
                     <View style={styles.emptyState}>
-                        <MaterialIcons name="receipt-long" size={48} color="#666" />
+                        <MaterialIcons name="receipt-long" size={48} color={COLORS.text.tertiary} />
                         <Text style={styles.emptyStateText}>No active orders</Text>
                         <Text style={styles.emptyStateSubtext}>Orders will appear here in real-time</Text>
                     </View>
@@ -496,9 +444,9 @@ export default function AdminDashboardScreen() {
                         {recentOrders.map((order) => (
                             <TouchableOpacity
                                 key={order.id}
-                                style={[styles.orderCard, { backgroundColor: '#2A221B', borderColor: 'rgba(255,255,255,0.05)' }]}
+                                style={[styles.orderCard, { backgroundColor: COLORS.neutral.surface, borderColor: COLORS.neutral.borderLight }]}
                                 onPress={() => router.push({
-                                    pathname: '/(admin)/OrderDetails',
+                                    pathname: '/(admin)/OrderManagement',
                                     params: { orderId: order.id }
                                 })}
                             >
@@ -506,7 +454,7 @@ export default function AdminDashboardScreen() {
                                     <View style={[
                                         styles.orderIcon,
                                         {
-                                            backgroundColor: '#221910',
+                                            backgroundColor: COLORS.neutral.background,
                                             borderColor: order.statusColor
                                         }
                                     ]}>
@@ -553,65 +501,32 @@ export default function AdminDashboardScreen() {
                     </View>
                 )}
 
-                {/* Quick Tips */}
+                <View style={[styles.section, { backgroundColor: 'rgba(139, 92, 246, 0.1)', borderColor: 'rgba(139, 92, 246, 0.3)' }]}>
+                    <View style={styles.tipsHeader}>
+                        <MaterialIcons name="insights" size={20} color="#8b5cf6" />
+                        <Text style={styles.tipsTitle}>Performance Insights</Text>
+                    </View>
+                    <Text style={styles.tipsText}>
+                        • Peak hours today: 12:00-14:00 (25% above average){'\n'}
+                        • Best-selling category: Main Courses (45% of sales){'\n'}
+                        • Table turnover rate: 45 mins (15% improvement){'\n'}
+                        • Customer satisfaction: 4.7/5 <MaterialIcons name="star" size={12} color="#FFD700" />
+                    </Text>
+                </View>
+
                 <View style={[styles.section, { backgroundColor: 'rgba(236, 127, 19, 0.1)', borderColor: 'rgba(236, 127, 19, 0.3)' }]}>
                     <View style={styles.tipsHeader}>
-                        <MaterialIcons name="lightbulb" size={20} color="#ec7f13" />
+                        <MaterialIcons name="lightbulb" size={20} color={COLORS.primary.orange} />
                         <Text style={styles.tipsTitle}>Pro Tips</Text>
                     </View>
                     <Text style={styles.tipsText}>
                         • Stock up on bunny chow bread for lunch rush{'\n'}
                         • Check braai supplies for weekend bookings{'\n'}
-                        • Update specials with seasonal local ingredients
+                        • Update specials with seasonal local ingredients{'\n'}
+                        • Staff training: New POS system updates tomorrow
                     </Text>
                 </View>
-
-                {/* Logout Button */}
-                <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-                    <MaterialIcons name="logout" size={20} color="white" />
-                    <Text style={styles.logoutText}>Logout</Text>
-                </TouchableOpacity>
             </ScrollView>
-
-            {/* Bottom Navigation */}
-            <View style={styles.bottomNav}>
-                <TouchableOpacity style={styles.navItem}>
-                    <View style={styles.navIconActive}>
-                        <MaterialIcons name="dashboard" size={22} color="#ec7f13" />
-                    </View>
-                    <Text style={[styles.navText, { color: '#ec7f13' }]}>Home</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => router.push('/(admin)/OrderManagement')}
-                >
-                    <View style={styles.navIcon}>
-                        <MaterialIcons name="receipt-long" size={22} color="#b9ab9d" />
-                    </View>
-                    <Text style={styles.navText}>Orders</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => router.push('/(admin)/MenuManagement')}
-                >
-                    <View style={styles.navIcon}>
-                        <MaterialIcons name="restaurant-menu" size={22} color="#b9ab9d" />
-                    </View>
-                    <Text style={styles.navText}>Menu</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => router.push('/(admin)/Profile')}
-                >
-                    <View style={styles.navIcon}>
-                        <MaterialIcons name="person" size={22} color="#b9ab9d" />
-                    </View>
-                    <Text style={styles.navText}>Profile</Text>
-                </TouchableOpacity>
-            </View>
         </SafeAreaView>
     );
 }
@@ -619,18 +534,18 @@ export default function AdminDashboardScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#221910',
+        backgroundColor: COLORS.neutral.background,
     },
     loadingContainer: {
         flex: 1,
-        backgroundColor: '#221910',
         justifyContent: 'center',
         alignItems: 'center',
     },
     loadingText: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         marginTop: 12,
         fontSize: 14,
+        fontWeight: '500',
     },
     header: {
         flexDirection: 'row',
@@ -639,7 +554,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         paddingTop: Platform.OS === 'ios' ? 60 : 40,
         paddingBottom: 20,
-        backgroundColor: '#221910',
+        backgroundColor: COLORS.neutral.background,
         borderBottomWidth: 1,
         borderBottomColor: 'rgba(236, 127, 19, 0.1)',
     },
@@ -656,7 +571,7 @@ const styles = StyleSheet.create({
         height: 50,
         borderRadius: 25,
         borderWidth: 2,
-        borderColor: '#ec7f13',
+        borderColor: COLORS.primary.orange,
     },
     onlineDot: {
         position: 'absolute',
@@ -665,17 +580,17 @@ const styles = StyleSheet.create({
         width: 12,
         height: 12,
         borderRadius: 6,
-        backgroundColor: '#10b981',
+        backgroundColor: COLORS.state.success,
         borderWidth: 2,
-        borderColor: '#221910',
+        borderColor: COLORS.neutral.background,
     },
     welcomeText: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 12,
         fontWeight: '500',
     },
     userName: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 18,
         fontWeight: '700',
     },
@@ -686,7 +601,7 @@ const styles = StyleSheet.create({
         marginTop: 2,
     },
     roleBadge: {
-        backgroundColor: '#ec7f13',
+        backgroundColor: COLORS.primary.orange,
         color: 'white',
         fontSize: 10,
         fontWeight: '700',
@@ -695,7 +610,7 @@ const styles = StyleSheet.create({
         borderRadius: 4,
     },
     locationText: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 10,
         fontStyle: 'italic',
     },
@@ -703,12 +618,12 @@ const styles = StyleSheet.create({
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: '#2A221B',
+        backgroundColor: COLORS.neutral.surface,
         justifyContent: 'center',
         alignItems: 'center',
         position: 'relative',
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.1)',
+        borderColor: COLORS.neutral.borderLight,
     },
     notificationDot: {
         position: 'absolute',
@@ -717,7 +632,7 @@ const styles = StyleSheet.create({
         width: 8,
         height: 8,
         borderRadius: 4,
-        backgroundColor: '#ec7f13',
+        backgroundColor: COLORS.primary.orange,
     },
     scrollView: {
         flex: 1,
@@ -731,17 +646,20 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     sectionTitle: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 18,
         fontWeight: '700',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
     },
     sectionSubtitle: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 12,
         marginTop: 2,
     },
     dateText: {
-        color: '#ec7f13',
+        color: COLORS.primary.orange,
         fontSize: 12,
         fontWeight: '600',
     },
@@ -751,12 +669,12 @@ const styles = StyleSheet.create({
     },
     statsScrollContent: {
         paddingRight: 20,
+        gap: 12,
     },
     statCard: {
         width: 160,
         borderRadius: 16,
         padding: 16,
-        marginRight: 12,
         borderWidth: 1,
     },
     statHeader: {
@@ -784,12 +702,12 @@ const styles = StyleSheet.create({
         marginTop: 12,
     },
     statTitle: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 13,
         fontWeight: '500',
     },
     statValue: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 22,
         fontWeight: '800',
         marginTop: 4,
@@ -815,13 +733,13 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     actionTitle: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 14,
         fontWeight: '700',
         marginBottom: 4,
     },
     actionDescription: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 11,
         lineHeight: 14,
     },
@@ -831,7 +749,7 @@ const styles = StyleSheet.create({
         gap: 4,
     },
     viewAllText: {
-        color: '#ec7f13',
+        color: COLORS.primary.orange,
         fontSize: 14,
         fontWeight: '600',
     },
@@ -867,22 +785,22 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     orderNumber: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 14,
         fontWeight: '700',
     },
     orderTime: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 11,
     },
     customerName: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 13,
         fontWeight: '600',
         marginTop: 2,
     },
     orderDetails: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 11,
         marginTop: 2,
     },
@@ -891,7 +809,7 @@ const styles = StyleSheet.create({
         gap: 6,
     },
     orderAmount: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 15,
         fontWeight: '700',
     },
@@ -920,12 +838,12 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     tipsTitle: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 16,
         fontWeight: '700',
     },
     tipsText: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 13,
         lineHeight: 20,
     },
@@ -933,71 +851,21 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         padding: 40,
         borderRadius: 16,
-        backgroundColor: '#2A221B',
+        backgroundColor: COLORS.neutral.surface,
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.05)',
+        borderColor: COLORS.neutral.borderLight,
         marginBottom: 20,
     },
     emptyStateText: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 16,
         fontWeight: '600',
         marginTop: 16,
         marginBottom: 4,
     },
     emptyStateSubtext: {
-        color: '#666',
+        color: COLORS.text.tertiary,
         fontSize: 14,
         textAlign: 'center',
-    },
-    logoutButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        backgroundColor: '#dc2626',
-        borderRadius: 12,
-        padding: 16,
-        marginVertical: 20,
-    },
-    logoutText: {
-        color: 'white',
-        fontSize: 16,
-        fontWeight: '600',
-    },
-    bottomNav: {
-        flexDirection: 'row',
-        backgroundColor: '#181411',
-        borderTopWidth: 1,
-        borderTopColor: 'rgba(255,255,255,0.1)',
-        paddingHorizontal: 20,
-        paddingVertical: 12,
-        paddingBottom: Platform.OS === 'ios' ? 34 : 12,
-    },
-    navItem: {
-        flex: 1,
-        alignItems: 'center',
-        gap: 4,
-    },
-    navIcon: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255,255,255,0.05)',
-    },
-    navIconActive: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: 'rgba(236, 127, 19, 0.1)',
-    },
-    navText: {
-        color: '#b9ab9d',
-        fontSize: 11,
-        fontWeight: '500',
     },
 });

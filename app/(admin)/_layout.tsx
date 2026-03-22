@@ -1,44 +1,47 @@
-import React from 'react';
+// app/(admin)/_layout.tsx
+import { useAuthContext } from '@/context/AuthContext';
 import { Stack } from 'expo-router';
-import AdminRouteGuard from './AdminRouteGuard';
-import { StatusBar } from 'react-native';
+import React from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import AdminTabNavigator from './AdminTabNavigator';
 
 export default function AdminLayout() {
+  const { user, isLoading, isAdmin } = useAuthContext();
+
+  if (isLoading) {
     return (
-        <>
-            <StatusBar barStyle="light-content" backgroundColor="#221910" />
-            <AdminRouteGuard>
-                <Stack screenOptions={{
-                    headerShown: false,
-                    animation: 'slide_from_right',
-                    contentStyle: { backgroundColor: '#221910' }
-                }}>
-                    <Stack.Screen
-                        name="AdminDashboardScreen"
-                        options={{ title: 'Admin Dashboard' }}
-                    />
-                    <Stack.Screen
-                        name="MenuManagement"
-                        options={{ title: 'Menu Management' }}
-                    />
-                    <Stack.Screen
-                        name="OrderManagement"
-                        options={{ title: 'Order Management' }}
-                    />
-                    <Stack.Screen
-                        name="AnalyticsScreen"
-                        options={{ title: 'Analytics' }}
-                    />
-                    <Stack.Screen
-                        name="AddMenuItem"
-                        options={{ title: 'Add Menu Item' }}
-                    />
-                    <Stack.Screen
-                        name="OrderDetails"
-                        options={{ title: 'Order Details' }}
-                    />
-                </Stack>
-            </AdminRouteGuard>
-        </>
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#ec7f13" />
+      </View>
     );
+  }
+
+  if (!user || !isAdmin) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.deniedTitle}> Admin Access Required</Text>
+        <Text style={styles.deniedText}>You need administrator privileges to access this area.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#1a1410' } }}>
+        <Stack.Screen name="AdminDashboardScreen" />
+        <Stack.Screen name="MenuManagementScreen" />
+        <Stack.Screen name="OrderManagementScreen" />
+        <Stack.Screen name="AnalyticsScreen" />
+        <Stack.Screen name="Profile" />
+      </Stack>
+      <AdminTabNavigator />
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#1a1410' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#1a1410', padding: 20 },
+  deniedTitle: { fontSize: 18, color: 'white', textAlign: 'center', marginBottom: 12 },
+  deniedText: { color: '#9ca3af', textAlign: 'center' },
+});

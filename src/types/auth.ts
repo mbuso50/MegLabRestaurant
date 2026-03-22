@@ -6,8 +6,8 @@ export interface LoginCredentials {
 }
 
 export interface RegisterData extends LoginCredentials {
-    name: string;
-    surname: string;
+    firstName: string;
+    lastName: string;
     phone: string;
     confirmPassword: string;
 }

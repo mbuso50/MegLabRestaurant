@@ -1,4 +1,3 @@
-// app/(admin)/AnalyticsScreen.tsx
 import React, { useState, useEffect } from 'react';
 import {
     View,
@@ -12,9 +11,9 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, getDocs, query, where, Timestamp } from 'firebase/firestore';
 import { db } from '../../src/config/firebase';
-import { format } from 'date-fns';
+import { COLORS } from '../../src/validation/color';
 
 const { width } = Dimensions.get('window');
 
@@ -51,46 +50,99 @@ export default function AnalyticsScreen() {
         try {
             setLoading(true);
 
-            // Load orders
-            const ordersRef = collection(db, 'orders');
-            const ordersSnapshot = await getDocs(ordersRef);
+            const now = new Date();
+            let startDate: Date;
+
+            switch (timeFrame) {
+                case 'today':
+                    startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                    break;
+                case 'week':
+                    startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+                    break;
+                case 'month':
+                    startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
+                    break;
+                default:
+                    startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+            }
+
+            const ordersQuery = query(
+                collection(db, 'orders'),
+                where('createdAt', '>=', Timestamp.fromDate(startDate))
+            );
+
+            const ordersSnapshot = await getDocs(ordersQuery);
             const orders = ordersSnapshot.docs.map(doc => ({
                 id: doc.id,
                 ...doc.data()
             }));
 
-            // Calculate stats
-            const totalRevenue = orders.reduce((sum, order: any) => sum + (order.finalAmount || 0), 0);
+            const totalRevenue = orders.reduce((sum: number, order: any) =>
+                sum + (order.finalAmount || order.totalAmount || 0), 0);
             const totalOrders = orders.length;
             const avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
 
-            // Calculate daily revenue (sample data)
-            const sampleRevenue: RevenueData[] = [
-                { date: 'Mon', amount: 4200 },
-                { date: 'Tue', amount: 5800 },
-                { date: 'Wed', amount: 3900 },
-                { date: 'Thu', amount: 6200 },
-                { date: 'Fri', amount: 7800 },
-                { date: 'Sat', amount: 8500 },
-                { date: 'Sun', amount: 7200 },
-            ];
+            const orderHours: Record<string, number> = {};
+            orders.forEach((order: any) => {
+                if (order.createdAt) {
+                    const date = order.createdAt.toDate ? order.createdAt.toDate() : new Date(order.createdAt);
+                    const hour = date.getHours();
+                    orderHours[hour] = (orderHours[hour] || 0) + 1;
+                }
+            });
 
-            // Sample top items
-            const sampleTopItems: TopItem[] = [
-                { id: '1', name: 'Bunny Chow', orders: 142, revenue: 12400 },
-                { id: '2', name: 'Cape Malay Curry', orders: 98, revenue: 10500 },
-                { id: '3', name: 'Bobotie', orders: 85, revenue: 8900 },
-                { id: '4', name: 'Koeksisters', orders: 76, revenue: 4500 },
-                { id: '5', name: 'Braai Platter', orders: 65, revenue: 7800 },
-            ];
+            let peakHour = '12:00 PM';
+            let maxCount = 0;
+            Object.entries(orderHours).forEach(([hour, count]) => {
+                if (count > maxCount) {
+                    maxCount = count;
+                    const hourNum = parseInt(hour);
+                    const period = hourNum >= 12 ? 'PM' : 'AM';
+                    const displayHour = hourNum % 12 || 12;
+                    peakHour = `${displayHour}:00 ${period}`;
+                }
+            });
 
-            setRevenueData(sampleRevenue);
-            setTopItems(sampleTopItems);
+            const dailyRevenue: Record<string, number> = {};
+            const itemSales: Record<string, { name: string; orders: number; revenue: number }> = {};
+
+            orders.forEach((order: any) => {
+                const date = order.createdAt?.toDate ? order.createdAt.toDate() : new Date(order.createdAt);
+                const dayKey = date.toLocaleDateString('en-US', { weekday: 'short' });
+                dailyRevenue[dayKey] = (dailyRevenue[dayKey] || 0) + (order.finalAmount || order.totalAmount || 0);
+
+                order.items?.forEach((item: any) => {
+                    if (!itemSales[item.id || item.name]) {
+                        itemSales[item.id || item.name] = {
+                            name: item.name || 'Unknown',
+                            orders: 0,
+                            revenue: 0
+                        };
+                    }
+                    itemSales[item.id || item.name].orders += item.quantity || 1;
+                    itemSales[item.id || item.name].revenue += (item.price || 0) * (item.quantity || 1);
+                });
+            });
+
+            const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const revenueChartData = weekdays.map(day => ({
+                date: day,
+                amount: dailyRevenue[day] || 0
+            }));
+
+            const sortedItems = Object.entries(itemSales)
+                .map(([id, data]) => ({ id, ...data }))
+                .sort((a, b) => b.revenue - a.revenue)
+                .slice(0, 5);
+
+            setRevenueData(revenueChartData);
+            setTopItems(sortedItems);
             setStats({
                 totalRevenue,
                 totalOrders,
                 avgOrderValue,
-                peakHour: '12:00 PM - 2:00 PM',
+                peakHour: `${peakHour} - ${(parseInt(peakHour.split(':')[0]) + 2) % 12 || 12}:00 PM`
             });
 
         } catch (error) {
@@ -117,7 +169,7 @@ export default function AnalyticsScreen() {
         return (
             <SafeAreaView style={styles.container}>
                 <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color="#ec7f13" />
+                    <ActivityIndicator size="large" color={COLORS.primary.orange} />
                     <Text style={styles.loadingText}>Loading analytics...</Text>
                 </View>
             </SafeAreaView>
@@ -126,19 +178,17 @@ export default function AnalyticsScreen() {
 
     return (
         <SafeAreaView style={styles.container}>
-            {/* Header */}
             <View style={styles.header}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
                     <MaterialIcons name="arrow-back" size={24} color="white" />
                 </TouchableOpacity>
                 <Text style={styles.headerTitle}>Analytics</Text>
                 <TouchableOpacity style={styles.downloadButton}>
-                    <MaterialIcons name="download" size={24} color="#ec7f13" />
+                    <MaterialIcons name="download" size={24} color={COLORS.primary.orange} />
                 </TouchableOpacity>
             </View>
 
             <ScrollView style={styles.scrollView}>
-                {/* Time Frame Selector */}
                 <View style={styles.timeFrameContainer}>
                     <TouchableOpacity
                         style={[styles.timeFrameButton, timeFrame === 'today' && styles.timeFrameActive]}
@@ -166,41 +216,40 @@ export default function AnalyticsScreen() {
                     </TouchableOpacity>
                 </View>
 
-                {/* Key Stats */}
                 <View style={styles.statsGrid}>
                     <View style={styles.statCard}>
                         <View style={[styles.statIcon, { backgroundColor: 'rgba(236, 127, 19, 0.1)' }]}>
-                            <MaterialIcons name="payments" size={24} color="#ec7f13" />
+                            <MaterialIcons name="payments" size={24} color={COLORS.primary.orange} />
                         </View>
                         <Text style={styles.statValue}>{formatCurrency(stats.totalRevenue)}</Text>
                         <Text style={styles.statLabel}>Total Revenue</Text>
                         <View style={styles.changeBadge}>
-                            <MaterialIcons name="trending-up" size={14} color="#10b981" />
-                            <Text style={[styles.changeText, { color: '#10b981' }]}>+12%</Text>
+                            <MaterialIcons name="trending-up" size={14} color={COLORS.state.success} />
+                            <Text style={[styles.changeText, { color: COLORS.state.success }]}>+12%</Text>
                         </View>
                     </View>
 
                     <View style={styles.statCard}>
                         <View style={[styles.statIcon, { backgroundColor: 'rgba(59, 130, 246, 0.1)' }]}>
-                            <MaterialIcons name="receipt-long" size={24} color="#3b82f6" />
+                            <MaterialIcons name="receipt-long" size={24} color={COLORS.state.info} />
                         </View>
                         <Text style={styles.statValue}>{stats.totalOrders}</Text>
                         <Text style={styles.statLabel}>Total Orders</Text>
                         <View style={styles.changeBadge}>
-                            <MaterialIcons name="trending-up" size={14} color="#10b981" />
-                            <Text style={[styles.changeText, { color: '#10b981' }]}>+8%</Text>
+                            <MaterialIcons name="trending-up" size={14} color={COLORS.state.success} />
+                            <Text style={[styles.changeText, { color: COLORS.state.success }]}>+8%</Text>
                         </View>
                     </View>
 
                     <View style={styles.statCard}>
                         <View style={[styles.statIcon, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
-                            <MaterialIcons name="show-chart" size={24} color="#10b981" />
+                            <MaterialIcons name="show-chart" size={24} color={COLORS.state.success} />
                         </View>
                         <Text style={styles.statValue}>{formatCurrency(stats.avgOrderValue)}</Text>
                         <Text style={styles.statLabel}>Avg. Order Value</Text>
                         <View style={styles.changeBadge}>
-                            <MaterialIcons name="trending-up" size={14} color="#10b981" />
-                            <Text style={[styles.changeText, { color: '#10b981' }]}>+5%</Text>
+                            <MaterialIcons name="trending-up" size={14} color={COLORS.state.success} />
+                            <Text style={[styles.changeText, { color: COLORS.state.success }]}>+5%</Text>
                         </View>
                     </View>
 
@@ -211,16 +260,17 @@ export default function AnalyticsScreen() {
                         <Text style={styles.statValue}>{stats.peakHour}</Text>
                         <Text style={styles.statLabel}>Peak Hour</Text>
                         <View style={styles.changeBadge}>
-                            <MaterialIcons name="info" size={14} color="#b9ab9d" />
-                            <Text style={[styles.changeText, { color: '#b9ab9d' }]}>Consistent</Text>
+                            <MaterialIcons name="info" size={14} color={COLORS.text.secondary} />
+                            <Text style={[styles.changeText, { color: COLORS.text.secondary }]}>Consistent</Text>
                         </View>
                     </View>
                 </View>
 
-                {/* Revenue Chart */}
                 <View style={styles.section}>
                     <View style={styles.sectionHeader}>
-                        <Text style={styles.sectionTitle}>Revenue Trend</Text>
+                        <Text style={styles.sectionTitle}>
+                            <MaterialIcons name="trending-up" size={18} color={COLORS.text.primary} /> Revenue Trend
+                        </Text>
                         <Text style={styles.sectionSubtitle}>Last 7 days</Text>
                     </View>
 
@@ -240,10 +290,11 @@ export default function AnalyticsScreen() {
                     </View>
                 </View>
 
-                {/* Top Selling Items */}
                 <View style={styles.section}>
                     <View style={styles.sectionHeader}>
-                        <Text style={styles.sectionTitle}>Top Selling Items</Text>
+                        <Text style={styles.sectionTitle}>
+                            <MaterialIcons name="local-fire-department" size={18} color={COLORS.text.primary} /> Top Selling Items
+                        </Text>
                         <TouchableOpacity>
                             <Text style={styles.viewAllText}>View All</Text>
                         </TouchableOpacity>
@@ -272,27 +323,28 @@ export default function AnalyticsScreen() {
                     </View>
                 </View>
 
-                {/* Order Type Distribution */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Order Type Distribution</Text>
+                    <Text style={styles.sectionTitle}>
+                        <MaterialIcons name="pie-chart" size={18} color={COLORS.text.primary} /> Order Type Distribution
+                    </Text>
                     <View style={styles.distributionGrid}>
                         <View style={styles.distributionItem}>
                             <View style={[styles.distributionIcon, { backgroundColor: 'rgba(236, 127, 19, 0.1)' }]}>
-                                <MaterialIcons name="table-restaurant" size={24} color="#ec7f13" />
+                                <MaterialIcons name="table-restaurant" size={24} color={COLORS.primary.orange} />
                             </View>
                             <Text style={styles.distributionValue}>45%</Text>
                             <Text style={styles.distributionLabel}>Dine-in</Text>
                         </View>
                         <View style={styles.distributionItem}>
                             <View style={[styles.distributionIcon, { backgroundColor: 'rgba(59, 130, 246, 0.1)' }]}>
-                                <MaterialIcons name="delivery-dining" size={24} color="#3b82f6" />
+                                <MaterialIcons name="delivery-dining" size={24} color={COLORS.state.info} />
                             </View>
                             <Text style={styles.distributionValue}>35%</Text>
                             <Text style={styles.distributionLabel}>Delivery</Text>
                         </View>
                         <View style={styles.distributionItem}>
                             <View style={[styles.distributionIcon, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
-                                <MaterialIcons name="takeout-dining" size={24} color="#10b981" />
+                                <MaterialIcons name="takeout-dining" size={24} color={COLORS.state.success} />
                             </View>
                             <Text style={styles.distributionValue}>20%</Text>
                             <Text style={styles.distributionLabel}>Takeaway</Text>
@@ -307,7 +359,7 @@ export default function AnalyticsScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#221910',
+        backgroundColor: COLORS.neutral.background,
     },
     header: {
         flexDirection: 'row',
@@ -316,18 +368,18 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         paddingTop: 60,
         paddingBottom: 20,
-        backgroundColor: '#221910',
+        backgroundColor: COLORS.neutral.background,
     },
     backButton: {
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+        backgroundColor: COLORS.neutral.surface,
         justifyContent: 'center',
         alignItems: 'center',
     },
     headerTitle: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 20,
         fontWeight: '700',
     },
@@ -335,7 +387,7 @@ const styles = StyleSheet.create({
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+        backgroundColor: COLORS.neutral.surface,
         justifyContent: 'center',
         alignItems: 'center',
     },
@@ -345,7 +397,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     loadingText: {
-        color: '#ec7f13',
+        color: COLORS.primary.orange,
         marginTop: 16,
         fontSize: 16,
     },
@@ -355,7 +407,7 @@ const styles = StyleSheet.create({
     },
     timeFrameContainer: {
         flexDirection: 'row',
-        backgroundColor: '#2A221B',
+        backgroundColor: COLORS.neutral.surface,
         borderRadius: 12,
         padding: 4,
         marginBottom: 24,
@@ -367,10 +419,10 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     timeFrameActive: {
-        backgroundColor: '#ec7f13',
+        backgroundColor: COLORS.primary.orange,
     },
     timeFrameText: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 14,
         fontWeight: '600',
     },
@@ -385,11 +437,11 @@ const styles = StyleSheet.create({
     },
     statCard: {
         width: (width - 52) / 2,
-        backgroundColor: '#2A221B',
+        backgroundColor: COLORS.neutral.surface,
         borderRadius: 16,
         padding: 16,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
+        borderColor: COLORS.neutral.borderLight,
     },
     statIcon: {
         width: 40,
@@ -400,13 +452,13 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     statValue: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 20,
         fontWeight: '800',
         marginBottom: 4,
     },
     statLabel: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 12,
         fontWeight: '600',
         marginBottom: 8,
@@ -430,25 +482,28 @@ const styles = StyleSheet.create({
         marginBottom: 16,
     },
     sectionTitle: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 18,
         fontWeight: '700',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
     },
     sectionSubtitle: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 14,
     },
     viewAllText: {
-        color: '#ec7f13',
+        color: COLORS.primary.orange,
         fontSize: 14,
         fontWeight: '600',
     },
     chartContainer: {
-        backgroundColor: '#2A221B',
+        backgroundColor: COLORS.neutral.surface,
         borderRadius: 16,
         padding: 20,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
+        borderColor: COLORS.neutral.borderLight,
     },
     chartBars: {
         flexDirection: 'row',
@@ -462,18 +517,18 @@ const styles = StyleSheet.create({
     },
     chartBar: {
         width: 30,
-        backgroundColor: '#ec7f13',
+        backgroundColor: COLORS.primary.orange,
         borderRadius: 8,
         marginBottom: 8,
         minHeight: 20,
     },
     chartLabel: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 12,
         fontWeight: '600',
     },
     chartValue: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 10,
         fontWeight: '700',
         marginTop: 4,
@@ -484,11 +539,11 @@ const styles = StyleSheet.create({
     topItemCard: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#2A221B',
+        backgroundColor: COLORS.neutral.surface,
         borderRadius: 16,
         padding: 16,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
+        borderColor: COLORS.neutral.borderLight,
     },
     rankBadge: {
         width: 32,
@@ -500,7 +555,7 @@ const styles = StyleSheet.create({
         marginRight: 12,
     },
     rankText: {
-        color: '#ec7f13',
+        color: COLORS.primary.orange,
         fontSize: 12,
         fontWeight: '700',
     },
@@ -508,26 +563,26 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     topItemName: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 16,
         fontWeight: '700',
         marginBottom: 4,
     },
     topItemDetails: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 12,
     },
     revenueBadge: {
         alignItems: 'flex-end',
     },
     revenueText: {
-        color: '#ec7f13',
+        color: COLORS.primary.orange,
         fontSize: 14,
         fontWeight: '700',
         marginBottom: 2,
     },
     revenueLabel: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 10,
     },
     distributionGrid: {
@@ -536,11 +591,11 @@ const styles = StyleSheet.create({
     },
     distributionItem: {
         alignItems: 'center',
-        backgroundColor: '#2A221B',
+        backgroundColor: COLORS.neutral.surface,
         borderRadius: 16,
         padding: 16,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
+        borderColor: COLORS.neutral.borderLight,
         width: (width - 60) / 3,
     },
     distributionIcon: {
@@ -552,13 +607,13 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     distributionValue: {
-        color: 'white',
+        color: COLORS.text.primary,
         fontSize: 18,
         fontWeight: '800',
         marginBottom: 4,
     },
     distributionLabel: {
-        color: '#b9ab9d',
+        color: COLORS.text.secondary,
         fontSize: 12,
         fontWeight: '600',
     },

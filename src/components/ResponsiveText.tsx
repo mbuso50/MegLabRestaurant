@@ -1,11 +1,21 @@
 import React, { ReactNode } from 'react';
-import { Text, TextProps, StyleSheet } from 'react-native';
-import { useResponsive } from '../context/ResponsiveContext';
-import { fontSize } from '../utils/responsive';
+import { Text, TextProps } from 'react-native';
+import { useResponsive } from '@/context/ResponsiveContext';
+import {
+    fontSize,
+    fontSizeNumbers,
+    responsiveFontSizeVariants,
+} from '@/utils/responsive';
+
+// Simple type definitions to avoid complex unions
+type FontVariant =
+    | keyof typeof fontSize
+    | keyof typeof fontSizeNumbers
+    | keyof typeof responsiveFontSizeVariants;
 
 interface ResponsiveTextProps extends TextProps {
     children: ReactNode;
-    variant?: keyof typeof fontSize;
+    variant?: FontVariant;
     scaleWithDevice?: boolean;
     allowFontScaling?: boolean;
     color?: string;
@@ -15,20 +25,45 @@ interface ResponsiveTextProps extends TextProps {
 
 export function ResponsiveText({
     children,
-    variant = 'body',
+    variant = 'base',
     scaleWithDevice = true,
     allowFontScaling = true,
-    color = '#333333',
+    color = '#ffffff',
     align = 'left',
     weight = 'normal',
     style,
     ...props
 }: ResponsiveTextProps) {
     const { scale, isPhone } = useResponsive();
-    const baseStyle = fontSize[variant];
 
-    let fontSizeValue = baseStyle.fontSize;
-    let lineHeightValue = baseStyle.lineHeight;
+    const getFontStyle = () => {
+        // Check in order of preference
+        if (variant in fontSize) {
+            const key = variant as keyof typeof fontSize;
+            return fontSize[key];
+        }
+
+        if (variant in responsiveFontSizeVariants) {
+            const key = variant as keyof typeof responsiveFontSizeVariants;
+            return responsiveFontSizeVariants[key];
+        }
+
+        if (variant in fontSizeNumbers) {
+            const key = variant as keyof typeof fontSizeNumbers;
+            const size = fontSizeNumbers[key];
+            return {
+                fontSize: size,
+                lineHeight: size * 1.5,
+            };
+        }
+
+        // Default fallback
+        return fontSize.base;
+    };
+
+    const baseStyle = getFontStyle();
+    let fontSizeValue: number = baseStyle.fontSize;
+    let lineHeightValue: number = baseStyle.lineHeight;
 
     // Scale font sizes for tablets
     if (scaleWithDevice && !isPhone) {
